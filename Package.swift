@@ -1,16 +1,16 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// The app builds in Longterm.xcodeproj. SwiftPM also runs the shared tests without a simulator.
 let package = Package(
     name: "Longterm",
     defaultLocalization: "zh-Hans",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     targets: [
-        .executableTarget(
-            name: "Longterm",
+        .target(
+            name: "Longterm", path: "Shared",
             resources: [
-                .copy("Resources/Icons"), .copy("Resources/plan.ts"), .copy("Resources/codex.ts"),
-                .copy("Resources/codex-models.ts"), .process("Resources/en.lproj"),
+                .copy("Resources/Icons"), .process("Resources/en.lproj"), .process("Resources/Generated"),
             ]),
         .testTarget(name: "LongtermTests", dependencies: ["Longterm"]),
     ]

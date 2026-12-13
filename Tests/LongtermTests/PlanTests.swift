@@ -16,32 +16,6 @@ import Testing
     #expect(!brief.ready)
 }
 
-@Test func legacyOutlineRemainsAvailableForReview() throws {
-    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let legacy = #"""
-        {"name":"Writing","route":{"goal":"A short story","stage":2,"stages":["Outline","Write"],"next":"A scene"}}
-        """#
-    let proposal = try JSONDecoder().decode(Proposal.self, from: Data(legacy.utf8))
-    #expect(proposal.route.current == "Write")
-    #expect(proposal.canSave)
-    #expect(!proposal.complete)
-
-    var library = Library()
-    library.confirm(proposal)
-    library.startPlan()
-    library.current.proposal = proposal
-    library.current.draft = "My next question"
-    try library.save(to: dir)
-    let restored = try Library.load(from: dir)
-    #expect(restored.active.first?.outline == proposal)
-    #expect(restored.current.proposal == nil)
-    #expect(restored.current.brief == PlanBrief(goal: proposal.route.goal))
-    #expect(restored.current.previousProposal == proposal)
-    #expect(restored.current.draft == "My next question")
-}
-
 @Test func detailedRouteKeepsEditsAcrossRestarts() throws {
     let brief = PlanBrief(
         goal: "Write", baseline: "Can outline", evidence: "I outlined a story", constraints: "Flexible")

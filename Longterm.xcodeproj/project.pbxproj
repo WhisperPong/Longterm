@@ -1,0 +1,322 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A410C9D6A764731000000500 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000400 /* ChatView.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000501 /* LongtermApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000401 /* LongtermApp.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000502 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000402 /* ModelPicker.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000503 /* PlanEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000403 /* PlanEditor.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000504 /* PlanInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000404 /* PlanInspector.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000505 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000405 /* TodayView.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000506 /* WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000406 /* WorkspaceView.swift */; platformFilters = (macos, ); };
+		A410C9D6A764731000000550 /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000450 /* ConversationView.swift */; platformFilters = (ios, ); };
+		A410C9D6A764731000000551 /* GeneralSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000451 /* GeneralSettings.swift */; platformFilters = (ios, ); };
+		A410C9D6A764731000000552 /* LongtermApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000452 /* LongtermApp.swift */; platformFilters = (ios, ); };
+		A410C9D6A764731000000553 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000453 /* ModelPicker.swift */; platformFilters = (ios, ); };
+		A410C9D6A764731000000555 /* PlanDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000455 /* PlanDetails.swift */; platformFilters = (ios, ); };
+		A410C9D6A764731000000108 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000208 /* Localizable.strings */; };
+		A410C9D6A764731000000109 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000209 /* AppIcon.icon */; };
+		A410C9D6A764731000000110 /* LongtermAgent.js in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000210 /* LongtermAgent.js */; };
+		A410C9D6A764731000000111 /* Notices.txt in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000211 /* Notices.txt */; };
+		A410C9D6A764731000000119 /* ProviderModels.json in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000219 /* ProviderModels.json */; };
+		A410C9D6A764731000000120 /* ProviderIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000220 /* ProviderIcons.xcassets */; };
+		A410C9D6A764731000000126 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000226 /* PrivacyInfo.xcprivacy */; };
+		A410C9D6A764731000000127 /* Icons in Resources */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000227 /* Icons */; platformFilters = (macos, ); };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A410C9D6A764731000000400 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000401 /* LongtermApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongtermApp.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000402 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000403 /* PlanEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditor.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000404 /* PlanInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanInspector.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000405 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000406 /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000450 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000451 /* GeneralSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettings.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000452 /* LongtermApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongtermApp.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000453 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000455 /* PlanDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetails.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000009 /* Longterm.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Longterm.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A410C9D6A764731000000212 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Shared/Resources/en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		A410C9D6A764731000000209 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Resources/AppIcon.icon; sourceTree = "<group>"; };
+		A410C9D6A764731000000210 /* LongtermAgent.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Shared/Resources/Generated/LongtermAgent.js; sourceTree = "<group>"; };
+		A410C9D6A764731000000211 /* Notices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Shared/Resources/Generated/Notices.txt; sourceTree = "<group>"; };
+		A410C9D6A764731000000219 /* ProviderModels.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Shared/Resources/Generated/ProviderModels.json; sourceTree = "<group>"; };
+		A410C9D6A764731000000220 /* ProviderIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Shared/Resources/Generated/ProviderIcons.xcassets; sourceTree = "<group>"; };
+		A410C9D6A764731000000226 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Resources/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A410C9D6A764731000000227 /* Icons */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Shared/Resources/Icons; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A410C9D6A764731000000300 /* Models */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Models; sourceTree = "<group>"; };
+		A410C9D6A764731000000301 /* Agent */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Agent; sourceTree = "<group>"; };
+		A410C9D6A764731000000302 /* Services */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Services; sourceTree = "<group>"; };
+		A410C9D6A764731000000303 /* Stores */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Stores; sourceTree = "<group>"; };
+		A410C9D6A764731000000304 /* Features */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Features; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A410C9D6A764731000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A410C9D6A764731000000010 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A410C9D6A764731000000300 /* Models */,
+				A410C9D6A764731000000301 /* Agent */,
+				A410C9D6A764731000000302 /* Services */,
+				A410C9D6A764731000000303 /* Stores */,
+				A410C9D6A764731000000304 /* Features */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A410C9D6A764731000000399 /* macOS */ = {
+			isa = PBXGroup;
+			children = (
+				A410C9D6A764731000000400 /* ChatView.swift */,
+				A410C9D6A764731000000401 /* LongtermApp.swift */,
+				A410C9D6A764731000000402 /* ModelPicker.swift */,
+				A410C9D6A764731000000403 /* PlanEditor.swift */,
+				A410C9D6A764731000000404 /* PlanInspector.swift */,
+				A410C9D6A764731000000405 /* TodayView.swift */,
+				A410C9D6A764731000000406 /* WorkspaceView.swift */,
+			);
+			path = macOS;
+			sourceTree = "<group>";
+		};
+		A410C9D6A764731000000449 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				A410C9D6A764731000000450 /* ConversationView.swift */,
+				A410C9D6A764731000000451 /* GeneralSettings.swift */,
+				A410C9D6A764731000000452 /* LongtermApp.swift */,
+				A410C9D6A764731000000453 /* ModelPicker.swift */,
+				A410C9D6A764731000000455 /* PlanDetails.swift */,
+			);
+			name = iOS; path = iOS/Views;
+			sourceTree = "<group>";
+		};
+		A410C9D6A764731000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A410C9D6A764731000000009 /* Longterm.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A410C9D6A764731000000611 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A410C9D6A764731000000208 /* Localizable.strings */,
+				A410C9D6A764731000000209 /* AppIcon.icon */,
+				A410C9D6A764731000000210 /* LongtermAgent.js */,
+				A410C9D6A764731000000211 /* Notices.txt */,
+				A410C9D6A764731000000219 /* ProviderModels.json */,
+				A410C9D6A764731000000220 /* ProviderIcons.xcassets */,
+				A410C9D6A764731000000226 /* PrivacyInfo.xcprivacy */,
+				A410C9D6A764731000000227 /* Icons */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		A410C9D6A764731000000001 /* Longterm */ = {
+			isa = PBXGroup;
+			children = (
+				A410C9D6A764731000000010 /* Shared */,
+				A410C9D6A764731000000399 /* macOS */,
+				A410C9D6A764731000000449 /* iOS */,
+				A410C9D6A764731000000611 /* Resources */,
+				A410C9D6A764731000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A410C9D6A764731000000003 /* Longterm */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A410C9D6A764731000000011 /* Target configurations */;
+			buildPhases = (A410C9D6A764731000000005 /* Sources */, A410C9D6A764731000000004 /* Frameworks */, A410C9D6A764731000000006 /* Resources */,);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				A410C9D6A764731000000300 /* Models */,
+				A410C9D6A764731000000301 /* Agent */,
+				A410C9D6A764731000000302 /* Services */,
+				A410C9D6A764731000000303 /* Stores */,
+				A410C9D6A764731000000304 /* Features */,
+			);
+			name = Longterm;
+			productName = Longterm;
+			productReference = A410C9D6A764731000000009 /* Longterm.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A410C9D6A764731000000007 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720; };
+			buildConfigurationList = A410C9D6A764731000000012 /* Project configurations */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = ("zh-Hans", en, Base,);
+			mainGroup = A410C9D6A764731000000001;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A410C9D6A764731000000002;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A410C9D6A764731000000003 /* Longterm */,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A410C9D6A764731000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A410C9D6A764731000000108 /* Localizable.strings in Resources */,
+				A410C9D6A764731000000109 /* AppIcon.icon in Resources */,
+				A410C9D6A764731000000110 /* LongtermAgent.js in Resources */,
+				A410C9D6A764731000000111 /* Notices.txt in Resources */,
+				A410C9D6A764731000000119 /* ProviderModels.json in Resources */,
+				A410C9D6A764731000000120 /* ProviderIcons.xcassets in Resources */,
+				A410C9D6A764731000000126 /* PrivacyInfo.xcprivacy in Resources */,
+				A410C9D6A764731000000127 /* Icons in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A410C9D6A764731000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A410C9D6A764731000000500 /* ChatView.swift in Sources */,
+				A410C9D6A764731000000501 /* LongtermApp.swift in Sources */,
+				A410C9D6A764731000000502 /* ModelPicker.swift in Sources */,
+				A410C9D6A764731000000503 /* PlanEditor.swift in Sources */,
+				A410C9D6A764731000000504 /* PlanInspector.swift in Sources */,
+				A410C9D6A764731000000505 /* TodayView.swift in Sources */,
+				A410C9D6A764731000000506 /* WorkspaceView.swift in Sources */,
+				A410C9D6A764731000000550 /* ConversationView.swift in Sources */,
+				A410C9D6A764731000000551 /* GeneralSettings.swift in Sources */,
+				A410C9D6A764731000000552 /* LongtermApp.swift in Sources */,
+				A410C9D6A764731000000553 /* ModelPicker.swift in Sources */,
+				A410C9D6A764731000000555 /* PlanDetails.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		A410C9D6A764731000000208 /* Localizable.strings */ = {isa = PBXVariantGroup; children = (A410C9D6A764731000000212 /* en */,); name = Localizable.strings; sourceTree = "<group>"; };
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		A410C9D6A764731000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = auto;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A410C9D6A764731000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = auto;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A410C9D6A764731000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 12;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Longterm;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad[sdk=iphone*]" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone[sdk=iphone*]" = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.longterm.ios;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = app.longterm.mac;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				ENABLE_HARDENED_RUNTIME = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A410C9D6A764731000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 12;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Longterm;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad[sdk=iphone*]" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone[sdk=iphone*]" = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.longterm.ios;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = app.longterm.mac;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				ENABLE_HARDENED_RUNTIME = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A410C9D6A764731000000011 /* Target configurations */ = {isa = XCConfigurationList; buildConfigurations = (A410C9D6A764731000000015 /* Debug */, A410C9D6A764731000000016 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A410C9D6A764731000000012 /* Project configurations */ = {isa = XCConfigurationList; buildConfigurations = (A410C9D6A764731000000013 /* Debug */, A410C9D6A764731000000014 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = A410C9D6A764731000000007 /* Project object */;
+}

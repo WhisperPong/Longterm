@@ -1,44 +1,41 @@
-# Longterm for iPhone and iPad
+# Longterm · Mac、iPhone 和 iPad
 
-iOS / iPadOS 26 起可用。每台设备独立保存计划、对话和进度，本版没有跨端同步。Mac 版继续使用原来的 Swift 包。
-
-## 运行
-
-在 Mac 安装 Xcode 26 或更新版本、Node.js 22.19 或更新版本。在仓库根目录执行以下命令。
+在 Mac 上安装 Xcode 26 或更高版本和 Node.js 22.19 或更高版本。首次打开工程前，在仓库根目录运行以下命令。
 
 ```sh
-npm ci --prefix iOS/Agent --ignore-scripts
-npm --prefix iOS/Agent run build
-open iOS/Longterm.xcodeproj
+Scripts/prepare-agent.sh
+open Longterm.xcodeproj
 ```
 
-选择 Longterm，在 Signing & Capabilities 选自己的 Team，必要时改用唯一的 Bundle Identifier。选已配对、已启用开发者模式的设备并运行。无需在设备上安装 Node 或 Pi。修改 `iOS/Agent` 或共享的 `plan.ts` 后重新打包脚本。
+选择 Longterm 和目标设备。要在 iPhone 或 iPad 上运行，请在 Signing & Capabilities 选择自己的 Team。macOS、iOS 和 iPadOS 的最低版本均为 26。各端使用独立的应用标识、钥匙串和本地工作区。
 
-打开「今日」可查看时间轴和各计划的当前进度。选择「新建计划」开始对话，确认草案后，当前章节或阶段会自动出现在今天的安排里。可设置优先级、指定时间或手动排序。标记今日完成只影响当天，浏览和跳转不会标记掌握。
+修改 `Agent/` 后重新运行 `Scripts/prepare-agent.sh`。Node.js 只用于构建，设备运行时使用系统 JavaScriptCore。[共享核心和上下文管理](architecture.md)说明了数据和执行边界。
 
-在「今日」点「继续」回到计划对话。顶部可以切换章、节或实践阶段。点「讲解本节」会请助手举例讲解，再用自己的话回答，直接在同一对话里追问或请它纠错。课程目录中可以展开每节的目标、例子和理解检验。只有发送消息或请求讲解才会调用模型。
+## 设备同步
+
+同步默认关闭。用同一 Apple 账户在 iCloud Drive 建一个私人文件夹，在每台设备的「设置 → 通用 → 设备同步」中选中它。选择本机文件夹只会读写本机文件。首次连接合并各端已有计划。修改后会自动同步，应用回到前台时也会检查更新，可点「立即同步」手动刷新。
+
+文件夹中保存可读的计划、草案、进度、完整对话、计划记忆和每日安排。请勿使用公开或多人共享的目录。私人笔记、未发送输入、账号、密钥和模型授权留在本机。同步时间表示本机与文件夹完成交换，其他设备仍要等待 iCloud Drive 传输。
+
+移除单个计划会同步删除。停止同步会保留本机和文件夹中的内容。移动端清空本机数据会先断开同步，重新连接时可从文件夹取回已同步的数据。
 
 ## 连接模型
 
-- ChatGPT 使用 [本机授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。从系统浏览器视图返回时只接受本机临时端口上的回调。在钥匙串保存凭据，校验 ID 令牌后按授权范围读取[账户可用模型](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)。请保持本机免费使用。对外商业发行前重新核对 [OpenAI 的授权范围](https://developers.openai.com/siwc/token-sharing-open-source)。
-- 在「设置 → 模型服务商」分别配置 OpenAI、Anthropic、Google Gemini、DeepSeek 或 OpenRouter 的个人密钥。预设模型来自构建时的 Pi 目录，实际权限取决于服务商账号。可在输入框下方按名称搜索和切换模型。
-- OpenAI 兼容服务需要 HTTPS 基础地址、个人密钥和模型 ID。模型需支持流式 Chat Completions 及工具调用。
+- ChatGPT 使用[本机授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。Mac 打开默认浏览器，移动端使用系统浏览器视图。登录后根据授权范围读取[可用模型](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)。
+- 在「设置 → 模型服务商」可以分别配置 OpenAI、Anthropic、Google Gemini、DeepSeek 和 OpenRouter 的 API 密钥。
+- OpenAI 兼容服务填写 HTTPS 基础地址和密钥。模型 ID 可选，适用于手动补充模型或服务没有提供列表接口的情况。服务需支持流式 Chat Completions 和工具调用。Mac 上的本机回环地址也可使用 HTTP。
 
-本机计划和笔记无需账户。用户允许后，发送当前输入、起点、当前计划及草案、计划记忆和最多 20 条近期对话。其他计划和本机笔记不会自动进入请求。退出账户和删除本机数据是独立操作。
+保存密钥、登录或启动应用时自动读取模型列表。打开模型选择器时，距离上次请求超过 30 分钟会再次刷新。也可在选择器里刷新所有服务商，或在服务商设置中单独刷新。获取目录不会发送对话。请求失败时沿用本机最近一次成功的目录，首次离线时可使用内置列表或手填 ID。
 
-## 端上执行
-
-SwiftUI 复用 Mac 的数据结构、提示词、Markdown 渲染及计划工具。构建时把固定版本的 Pi agent loop 和工具打包进 App，JavaScriptCore 每轮只加载包内脚本。Swift 负责网络、授权、落盘及最终确认。模型只能提供文本和三种工具的 JSON 参数。没有 Shell、任意文件工具、远程脚本、云端沙箱或后台常驻服务。
-
-提审前按实际发行配置核对 [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) 中的 2.5.2、3.1、4.8 和 5.1，准备公开隐私政策、第三方服务授权说明、隐私标签与审核体验路径。应用内隐私说明和隐私清单不能替代这些步骤。
-
-## 验证
+## 本地验证
 
 ```sh
-Scripts/test-ios.sh
 Scripts/test.sh
-xcodebuild -project iOS/Longterm.xcodeproj -scheme Longterm -configuration Release \
+Scripts/package.sh
+xcodebuild -project Longterm.xcodeproj -scheme Longterm -configuration Release \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-移动端脚本在 Mac 的 JavaScriptCore 和 Swift 上执行真实 Pi 循环，用固定模型事件验证课程、实践、流中断和工具权限。授权测试使用临时 RSA 密钥和本机回环，不访问真实账户。最后一条命令只验证设备构建，安装还需要 Xcode 签名。
+共享测试在 Mac 上运行，使用模拟的模型事件、临时密钥和本机回环，不调用真实账户。打包脚本输出本机临时签名的 `dist/Longterm.app`。最后一条命令仅构建设备版，真机安装和分发需要另行签名。
+
+公开发行前应核对 [ChatGPT 授权范围](https://developers.openai.com/siwc/token-sharing-open-source)和 [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)，按实际发行方式准备服务授权、隐私说明及审核体验路径。
