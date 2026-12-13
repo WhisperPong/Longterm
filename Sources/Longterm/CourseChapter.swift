@@ -1,0 +1,140 @@
+import SwiftUI
+
+struct CourseChapter: View {
+    @Binding var chapter: PlanStage
+    let number: Int
+    let currentLesson: Int?
+    let editing: Bool
+    let selectLesson: ((Int, Int) -> Void)?
+    let removeLesson: (Int) -> Void
+    let removeChapter: () -> Void
+    @ViewState private var expanded = true
+
+    private var current: Bool { currentLesson != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text(String(format: localized("第 %d 章"), number))
+                        .font(Typography.caption.monospacedDigit()).fixedSize()
+                        .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    Text(chapter.title.isEmpty ? localized("章标题") : chapter.title)
+                        .font(Typography.section)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.frame(minHeight: 22).contentShape(.rect)
+            }
+            .buttonStyle(.plain).multilineTextAlignment(.leading)
+            .accessibilityValue(expanded ? localized("已展开") : localized("已收起"))
+
+            if expanded {
+                if editing {
+                    PlanField(localized("章标题"), text: $chapter.title)
+                    PlanField(localized("本章目标"), text: $chapter.outcome)
+                    PlanField(localized("建议节奏"), text: $chapter.pace)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(chapter.outcome).foregroundStyle(Color.primary.opacity(0.82))
+                        Text(chapter.pace).font(Typography.caption).foregroundStyle(.secondary)
+                    }
+                    .textSelection(.enabled)
+                }
+                let lessons = chapter.lessons
+                ForEach(Array(lessons.enumerated()), id: \.offset) { i, lesson in
+                    LessonRow(
+                        lesson: $chapter.lessons.row(at: i, value: lesson, count: lessons.count),
+                        chapter: number, number: i + 1,
+                        current: currentLesson == i + 1, editing: editing, select: selectLesson
+                    ) {
+                        removeLesson(i)
+                    }
+                    .id("\(number).\(i + 1)")
+                }
+                if editing {
+                    HStack {
+                        Button(localized("添加节"), systemImage: "plus") {
+                            chapter.lessons.append(Lesson())
+                        }
+                        Spacer()
+                        Button(localized("移除本章"), role: .destructive, action: removeChapter)
+                    }.buttonStyle(.link)
+                }
+            }
+        }
+        .onChange(of: current) { if current { expanded = true } }
+    }
+}
+
+private struct LessonRow: View {
+    @Binding var lesson: Lesson
+    let chapter: Int
+    let number: Int
+    let current: Bool
+    let editing: Bool
+    let select: ((Int, Int) -> Void)?
+    let remove: () -> Void
+    @ViewState private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text("\(chapter).\(number)").font(Typography.caption.monospacedDigit())
+                        .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(minWidth: 23, alignment: .leading)
+                    Text(lesson.title.isEmpty ? localized("小节标题") : lesson.title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 3)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .foregroundStyle(.secondary).font(.caption2)
+                }
+                .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                .frame(minHeight: 26).contentShape(.rect)
+                .background {
+                    if current {
+                        RoundedRectangle(cornerRadius: 9).fill(.tint.opacity(0.12))
+                            .padding(.horizontal, -8).padding(.vertical, -4)
+                    }
+                }
+            }
+            .multilineTextAlignment(.leading).buttonStyle(.plain)
+            .accessibilityValue(expanded ? localized("已展开") : localized("已收起"))
+            if expanded {
+                if editing {
+                    PlanField(localized("小节标题"), text: $lesson.title)
+                    PlanField(localized("学习目标"), text: $lesson.objective)
+                    PlanField(localized("例子"), text: $lesson.example)
+                    PlanField(localized("理解检验"), text: $lesson.check)
+                    Button(localized("移除本节"), role: .destructive, action: remove).buttonStyle(.link)
+                } else {
+                    VStack(alignment: .leading, spacing: 15) {
+                        detail(localized("学习目标"), lesson.objective)
+                        detail(localized("例子"), lesson.example)
+                        detail(localized("理解检验"), lesson.check)
+                        if !current, let select {
+                            Button(localized("设为当前节")) { select(chapter, number) }.buttonStyle(.link)
+                        }
+                    }
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) { Capsule().fill(.quaternary).frame(width: 2) }
+                    .padding(.leading, 10).padding(.bottom, 6)
+                }
+            }
+        }
+        .onAppear { if lesson.title.isEmpty { expanded = true } }
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).font(Typography.caption).foregroundStyle(.secondary)
+            Text(value).textSelection(.enabled)
+        }
+    }
+}
