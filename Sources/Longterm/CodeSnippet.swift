@@ -1,5 +1,10 @@
-import AppKit
 import SwiftUI
+
+#if os(iOS)
+    import UIKit
+#else
+    import AppKit
+#endif
 
 struct CodeSnippet: View {
     let language: String
@@ -60,8 +65,13 @@ struct CopyButton: View {
 
     var body: some View {
         Button {
-            NSPasteboard.general.clearContents()
-            copied = NSPasteboard.general.setString(text, forType: .string)
+            #if os(iOS)
+                UIPasteboard.general.string = text
+                copied = true
+            #else
+                NSPasteboard.general.clearContents()
+                copied = NSPasteboard.general.setString(text, forType: .string)
+            #endif
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")

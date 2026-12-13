@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // Foundation keeps the inline attributes and supplies the block hierarchy, including nested lists.
@@ -114,6 +113,11 @@ extension AttributedString {
 
 struct MarkdownReply: View {
     let text: String
+    #if os(iOS)
+        @ScaledMetric private var bodySize: CGFloat = 17
+    #else
+        private let bodySize = Typography.messageSize
+    #endif
 
     var body: some View {
         let blocks = MarkdownBlock.parse(text)
@@ -154,7 +158,7 @@ struct MarkdownReply: View {
     @ViewBuilder private func content(_ block: MarkdownBlock) -> some View {
         switch block.kind {
         case .paragraph:
-            Text(block.text.replyStyle(size: Typography.messageSize))
+            Text(block.text.replyStyle(size: bodySize))
                 .messageTypography()
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Color.primary.opacity(block.quoted ? 0.76 : 0.92))
@@ -166,8 +170,9 @@ struct MarkdownReply: View {
                 case 3: 15
                 default: 14
                 }
-            Text(block.text.replyStyle(size: size))
-                .font(.system(size: size, weight: .regular))
+            let scaled = size * bodySize / Typography.messageSize
+            Text(block.text.replyStyle(size: scaled))
+                .font(.system(size: scaled, weight: .regular))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .rule:
@@ -192,7 +197,11 @@ private struct ReplyTable: View {
                     GridRow {
                         ForEach(block.columns.indices, id: \.self) { column in
                             let alignment = block.columns[column]
-                            let size: CGFloat = row == 0 ? 12 : 12.5
+                            #if os(iOS)
+                                let size: CGFloat = 15
+                            #else
+                                let size: CGFloat = row == 0 ? 12 : 12.5
+                            #endif
                             Text(block.rows[row][column].replyStyle(size: size))
                                 .font(.system(size: size, weight: row == 0 ? .regular : .light).monospacedDigit())
                                 .foregroundStyle(Color.primary.opacity(row == 0 ? 0.76 : 0.92))

@@ -1,20 +1,5 @@
 import Foundation
 
-// The Pi extension separates this turn's editable context from the visible message.
-struct PiPrompt: Encodable {
-    let text: String
-    let plan: Proposal?
-    let brief: PlanBrief?
-    let proposal: Proposal?
-    let previousProposal: Proposal?
-    let generate: Bool
-}
-
-struct StagePreview: Decodable {
-    let title: String
-    let lessons: [String]
-}
-
 struct PiMessage: Decodable {
     struct Details: Decodable {
         let brief: PlanBrief?
@@ -65,11 +50,6 @@ struct PiRecord: Decodable {
     let data: Reply?
     let message: PiMessage?
     let assistantMessageEvent: Delta?
-}
-
-struct AppError: LocalizedError {
-    let errorDescription: String?
-    init(_ description: String) { errorDescription = description }
 }
 
 @MainActor

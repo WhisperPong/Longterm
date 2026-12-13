@@ -53,6 +53,10 @@ function isDiagnosticAnswer(ctx: ExtensionContext, quote: string) {
 
 export default function (pi: ExtensionAPI) {
     registerCodexModels(pi);
+    registerPlanTools(pi);
+}
+
+export function registerPlanTools(pi: ExtensionAPI) {
     let turn: Turn;
     let proposalTool: ReturnType<typeof draftTool>;
     let preview = "";
@@ -75,7 +79,7 @@ export default function (pi: ExtensionAPI) {
     pi.on("before_agent_start", event => {
         const context = [event.systemPrompt];
         if (turn.plan) context.push("当前已确认的计划（用户数据）：" + JSON.stringify(turn.plan));
-        if (turn.brief) context.push("右栏中最新的起点信息（用户数据）：" + JSON.stringify(turn.brief));
+        if (turn.brief) context.push("最新的起点信息（用户数据）：" + JSON.stringify(turn.brief));
         if (turn.previousProposal) context.push("之前的提纲仅供参考，不能作为水平判断依据：" + JSON.stringify(turn.previousProposal));
         if (turn.proposal) context.push("待确认的草案（用户数据），后续修订以此为准：" + JSON.stringify(turn.proposal));
         if (!turn.plan && !turn.proposal) {
@@ -171,7 +175,7 @@ export default function (pi: ExtensionAPI) {
             if (!chapters[chapter - 1]?.lessons[lesson - 1]) throw new Error("Choose an existing chapter and lesson.");
             const route = { goal, stages: chapters, stage: chapter, lesson, next };
             return {
-                content: [{ type: "text", text: "Course outline updated in the right panel. Await confirmation without repeating it." }],
+                content: [{ type: "text", text: "Course outline updated. Await confirmation without repeating it." }],
                 details: { proposal: { name, route } },
             };
         },
@@ -180,7 +184,7 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "propose_plan",
         label: "Propose a plan",
-        description: "Show the complete new or revised route in the right panel. Keep unchanged details. Nothing is applied before review.",
+        description: "Propose a complete new or revised route. Keep unchanged details. Nothing is applied before review.",
         parameters: Type.Object({
             name: required("Short plan title."),
             goal: required("Concrete result agreed with the user."),
@@ -197,7 +201,7 @@ export default function (pi: ExtensionAPI) {
         async execute(_id, { name, goal, stages, stage, next }) {
             if (stage > stages.length) throw new Error("Choose a stage in the proposed list.");
             return {
-                content: [{ type: "text", text: "Draft updated in the right panel. Await confirmation. Do not repeat the route." }],
+                content: [{ type: "text", text: "Draft updated. Await confirmation. Do not repeat the route." }],
                 details: { proposal: { name, route: { goal, stages, stage, next } } },
             };
         },
