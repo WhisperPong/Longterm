@@ -173,7 +173,7 @@ struct WorkspaceView: View {
                 .navigationTitle(store.plan.isDraft ? localized("新建计划") : store.plan.name)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        if compact || columns == .detailOnly {
+                        if !store.plan.isDraft && (compact || columns == .detailOnly) {
                             Button(localized("今日"), systemImage: "sun.max", action: goHome)
                         }
                         if store.plan.isDraft && store.workspace.session.brief == nil {
