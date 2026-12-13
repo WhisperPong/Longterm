@@ -16,7 +16,7 @@ struct PlanDetails: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline.weight(.medium)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(localized("关闭"), systemImage: "xmark") { store.showDetails = false }
                     .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
@@ -40,6 +40,9 @@ struct PlanDetails: View {
                 }
                 if !store.plan.isDraft {
                     Section {
+                        if draft == nil {
+                            Button(localized("编辑计划"), systemImage: "slider.horizontal.3") { editing = true }
+                        }
                         Button {
                             memory = true
                         } label: {
@@ -56,6 +59,8 @@ struct PlanDetails: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
             .disabled(store.busy)
             .safeAreaInset(edge: .bottom) {
                 if let draft {
@@ -69,9 +74,15 @@ struct PlanDetails: View {
                 }
             }
             .sheet(isPresented: $editing) {
-                if let draft { ProposalEditor(proposal: draft) }
+                ProposalEditor(proposal: draft ?? store.plan.outline, isDraft: draft != nil)
             }
             .sheet(isPresented: $memory) { MemoryEditor(text: store.workspace.journal.memory) }
+        }
+        .background {
+            LinearGradient(
+                colors: [.indigo.opacity(0.08), Color.sprig.opacity(0.025)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ).ignoresSafeArea()
         }
     }
 
@@ -93,11 +104,44 @@ struct PlanDetails: View {
         } footer: {
             if preview { Text(localized("草案可修改，确认后才会创建。")) }
         }
-        ForEach(Array(route.stages.enumerated()), id: \.offset) { index, stage in
-            ChapterSection(stage: stage, index: index, route: route, preview: preview) { lesson in
-                store.update { $0.move(to: index + 1, lesson: lesson) }
-                if sizeClass == .compact { store.showDetails = false }
+        if route.isCourse {
+            RouteStages(route: .constant(route), editing: false) { chapter, lesson in
+                if preview {
+                    var revised = proposal
+                    revised.route.move(to: chapter, lesson: lesson)
+                    store.update { $0.editProposal(revised) }
+                } else {
+                    select(chapter, lesson: lesson)
+                }
             }
+            .font(Typography.interface)
+        } else {
+            ForEach(Array(route.stages.enumerated()), id: \.offset) { index, stage in
+                Section {
+                    Text(stage.outcome).lineSpacing(4)
+                    ForEach(Array(stage.steps.enumerated()), id: \.offset) { number, step in
+                        Text("\(number + 1).  \(step)")
+                    }
+                    Text(stage.checkpoint).foregroundStyle(.secondary)
+                    if !preview {
+                        if route.stage == index + 1 {
+                            Label(localized("当前阶段"), systemImage: "location.fill")
+                        } else {
+                            Button(localized("从这里开始")) { select(index + 1) }
+                        }
+                    }
+                } header: {
+                    Text("\(index + 1)  \(stage.title)").font(.headline).textCase(nil)
+                } footer: {
+                    Text(stage.pace)
+                }
+            }
+        }
+    }
+
+    private func select(_ stage: Int, lesson: Int = 1) {
+        if store.update({ $0.move(to: stage, lesson: lesson) }), sizeClass == .compact {
+            store.showDetails = false
         }
     }
 
@@ -106,118 +150,50 @@ struct PlanDetails: View {
     }
 }
 
-private struct ChapterSection: View {
-    let stage: PlanStage
-    let index: Int
-    let route: Route
-    let preview: Bool
-    let select: (Int) -> Void
-
-    var body: some View {
-        Section {
-            Text(stage.outcome).lineSpacing(4)
-            if route.isCourse {
-                ForEach(Array(stage.lessons.enumerated()), id: \.offset) { number, lesson in
-                    let active = route.stage == index + 1 && route.lesson == number + 1
-                    if preview {
-                        DisclosureGroup("\(index + 1).\(number + 1)  \(lesson.title)") {
-                            Text(lesson.objective)
-                            Text(lesson.example)
-                            Text(lesson.check)
-                        }
-                    } else {
-                        Button {
-                            select(number + 1)
-                        } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text("\(index + 1).\(number + 1)").monospacedDigit().foregroundStyle(.secondary)
-                                Text(lesson.title).foregroundStyle(.primary)
-                                Spacer()
-                                if active {
-                                    Image(systemName: "location.fill").accessibilityLabel(localized("当前节"))
-                                }
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            } else {
-                ForEach(Array(stage.steps.enumerated()), id: \.offset) { number, step in
-                    Text("\(number + 1).  \(step)")
-                }
-                Text(stage.checkpoint).foregroundStyle(.secondary)
-                if !preview {
-                    if route.stage == index + 1 {
-                        Label(localized("当前阶段"), systemImage: "location.fill")
-                    } else {
-                        Button(localized("从这里开始")) { select(1) }
-                    }
-                }
-            }
-        } header: {
-            Text("\(index + 1)  \(stage.title)").font(.headline).textCase(nil)
-        } footer: {
-            Text(stage.pace)
-        }
-    }
-}
-
 private struct ProposalEditor: View {
     @EnvironmentObject private var store: MobileStore
     @Environment(\.dismiss) private var dismiss
     @State var proposal: Proposal
+    let isDraft: Bool
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section(localized("计划详情")) {
-                    TextField(localized("计划名称"), text: $proposal.name, axis: .vertical)
-                    TextField(localized("目标"), text: $proposal.route.goal, axis: .vertical)
-                    TextField(localized("下一步"), text: $proposal.route.next, axis: .vertical)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    PlanField(localized("计划名称"), text: $proposal.name)
+                    PlanField(localized("目标"), text: $proposal.route.goal)
+                    Text(proposal.route.heading).font(Typography.section)
+                    RoutePositionPickers(route: $proposal.route)
+                        .pickerStyle(.menu)
+                    RouteStages(route: $proposal.route, editing: true)
+                    PlanField(localized("下一步"), text: $proposal.route.next)
+                    if !proposal.complete {
+                        Text(localized("请补全目标、下一步和各阶段的内容。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-                ForEach(proposal.route.stages.indices, id: \.self) { i in
-                    StageEditor(stage: $proposal.route.stages[i], course: proposal.route.isCourse)
-                }
+                .font(Typography.interface)
+                .padding(22)
             }
-            .navigationTitle(localized("编辑草案")).navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(isDraft ? localized("编辑草案") : localized("编辑计划"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(localized("取消")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(localized("保存")) {
-                        if store.update({ $0.editProposal(proposal) }) { dismiss() }
-                    }.disabled(!proposal.complete)
+                        let saved = store.update { workspace in
+                            if isDraft {
+                                workspace.editProposal(proposal)
+                            } else {
+                                try workspace.editPlan(proposal)
+                            }
+                        }
+                        if saved { dismiss() }
+                    }.disabled(!proposal.complete || store.busy)
                 }
-            }
-        }
-    }
-}
-
-private struct StageEditor: View {
-    @Binding var stage: PlanStage
-    let course: Bool
-
-    var body: some View {
-        Section {
-            TextField(localized("标题"), text: $stage.title, axis: .vertical)
-            TextField(localized("预期成果"), text: $stage.outcome, axis: .vertical)
-            TextField(localized("节奏"), text: $stage.pace, axis: .vertical)
-            if course {
-                ForEach(stage.lessons.indices, id: \.self) { i in
-                    DisclosureGroup(stage.lessons[i].title) {
-                        TextField(localized("小节标题"), text: $stage.lessons[i].title, axis: .vertical)
-                        TextField(localized("学习目标"), text: $stage.lessons[i].objective, axis: .vertical)
-                        TextField(localized("例子"), text: $stage.lessons[i].example, axis: .vertical)
-                        TextField(localized("理解检验"), text: $stage.lessons[i].check, axis: .vertical)
-                    }
-                }
-            } else {
-                ForEach(stage.steps.indices, id: \.self) { i in
-                    TextField(localized("实践步骤"), text: $stage.steps[i], axis: .vertical)
-                }
-                TextField(localized("回顾"), text: $stage.checkpoint, axis: .vertical)
             }
         }
     }

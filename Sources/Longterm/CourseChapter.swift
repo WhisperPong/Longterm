@@ -27,7 +27,13 @@ struct CourseChapter: View {
                     Spacer(minLength: 0)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption).foregroundStyle(.secondary)
-                }.frame(minHeight: 22).contentShape(.rect)
+                }
+                #if os(iOS)
+                    .frame(minHeight: 44)
+                #else
+                    .frame(minHeight: 22)
+                #endif
+                .contentShape(.rect)
             }
             .buttonStyle(.plain).multilineTextAlignment(.leading)
             .accessibilityValue(expanded ? localized("已展开") : localized("已收起"))
@@ -62,7 +68,7 @@ struct CourseChapter: View {
                         }
                         Spacer()
                         Button(localized("移除本章"), role: .destructive, action: removeChapter)
-                    }.buttonStyle(.link)
+                    }.planActionStyle()
                 }
             }
         }
@@ -96,7 +102,12 @@ private struct LessonRow: View {
                         .foregroundStyle(.secondary).font(.caption2)
                 }
                 .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                .frame(minHeight: 26).contentShape(.rect)
+                #if os(iOS)
+                    .frame(minHeight: 44)
+                #else
+                    .frame(minHeight: 26)
+                #endif
+                .contentShape(.rect)
                 .background {
                     if current {
                         RoundedRectangle(cornerRadius: 9).fill(.tint.opacity(0.12))
@@ -112,14 +123,14 @@ private struct LessonRow: View {
                     PlanField(localized("学习目标"), text: $lesson.objective)
                     PlanField(localized("例子"), text: $lesson.example)
                     PlanField(localized("理解检验"), text: $lesson.check)
-                    Button(localized("移除本节"), role: .destructive, action: remove).buttonStyle(.link)
+                    Button(localized("移除本节"), role: .destructive, action: remove).planActionStyle()
                 } else {
                     VStack(alignment: .leading, spacing: 15) {
                         detail(localized("学习目标"), lesson.objective)
                         detail(localized("例子"), lesson.example)
                         detail(localized("理解检验"), lesson.check)
                         if !current, let select {
-                            Button(localized("设为当前节")) { select(chapter, number) }.buttonStyle(.link)
+                            Button(localized("设为当前节")) { select(chapter, number) }.planActionStyle()
                         }
                     }
                     .padding(.leading, 14)

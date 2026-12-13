@@ -6,34 +6,54 @@ struct ProviderIcon: View {
 
     var body: some View {
         Group {
-            if let image = Self.icons[provider] {
-                Image(nsImage: image).resizable().scaledToFit()
-            } else {
-                Image(systemName: "network").resizable().scaledToFit()
-            }
+            #if os(iOS)
+                if provider == .compatible {
+                    Image(systemName: "network").resizable().scaledToFit()
+                } else {
+                    Image("provider-" + provider.iconName)
+                        .renderingMode(provider.isTemplate ? .template : .original)
+                        .resizable().scaledToFit()
+                }
+            #else
+                if let image = Self.icons[provider] {
+                    Image(nsImage: image).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "network").resizable().scaledToFit()
+                }
+            #endif
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
-    private static let icons: [Provider: NSImage] = {
-        var images = [Provider: NSImage]()
-        for provider in Provider.allCases where provider != .compatible {
-            let name =
-                switch provider {
-                case .google: "gemini"
-                case .codex: "codex"
-                default: provider.rawValue
-                }
-            let image = appIcon(name)
-            image?.isTemplate = [.openai, .anthropic, .openrouter].contains(provider)
-            images[provider] = image
-        }
-        return images
-    }()
+    #if os(macOS)
+        private static let icons: [Provider: NSImage] = {
+            var images = [Provider: NSImage]()
+            for provider in Provider.allCases where provider != .compatible {
+                let image = appIcon(provider.iconName)
+                image?.isTemplate = provider.isTemplate
+                images[provider] = image
+            }
+            return images
+        }()
+    #endif
 }
 
-func appIcon(_ name: String) -> NSImage? {
-    Bundle.appResources.url(forResource: name, withExtension: "svg", subdirectory: "Icons")
-        .flatMap(NSImage.init(contentsOf:))
+extension Provider {
+    fileprivate var iconName: String {
+        switch self {
+        case .google: "gemini"
+        case .codex: "codex"
+        default: rawValue
+        }
+    }
+
+    fileprivate var isTemplate: Bool { [.openai, .anthropic, .openrouter].contains(self) }
 }
+
+#if os(macOS)
+    func appIcon(_ name: String) -> NSImage? {
+        Bundle.appResources.url(forResource: name, withExtension: "svg", subdirectory: "Icons")
+            .flatMap(NSImage.init(contentsOf:))
+    }
+#endif

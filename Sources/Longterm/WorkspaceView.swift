@@ -186,7 +186,21 @@ private struct Sidebar: View {
                     }
                     if page == .today && !searching {
                         ForEach(plans) { plan in
-                            PlanBranch(store: store, page: $page, plan: plan, last: plan.id == plans.last?.id)
+                            PlanBranch(
+                                plan: plan, last: plan.id == plans.last?.id, busy: store.busy,
+                                today: { store.scheduleBinding(for: DailySchedule.key(for: Date())) },
+                                open: { stage, lesson in
+                                    store.resume(plan.id)
+                                    if let stage, stage != plan.route?.stage || lesson != (plan.route?.lesson ?? 1)
+                                    {
+                                        store.moveTo(stage, lesson: lesson)
+                                    }
+                                    page = .plan
+                                },
+                                details: {
+                                    store.resume(plan.id)
+                                    page = .editor(plan.outline)
+                                })
                         }
                     } else {
                         ForEach(plans) { plan in

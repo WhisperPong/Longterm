@@ -2,6 +2,11 @@ import SwiftUI
 
 enum Typography {
     #if os(iOS)
+        static let pageTitle = Font.title.weight(.regular)
+        static let interface = Font.callout
+        static let section = Font.headline.weight(.medium)
+        static let panelTitle = Font.body.weight(.medium)
+        static let welcome = Font.largeTitle.weight(.regular)
         static let caption = Font.footnote
         static let messageSize: CGFloat = 13.5
         static let message = Font.body

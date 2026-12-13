@@ -25,7 +25,6 @@ struct LongtermApp: App {
                 .onAppear {
                     if store.phase == .offline {
                         store.start()
-                        if store.library.active.isEmpty { page = .plan }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {

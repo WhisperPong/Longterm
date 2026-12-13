@@ -33,10 +33,13 @@ struct PlanSymbol: View {
 }
 
 struct PlanBranch: View {
-    @ObservedObject var store: ChatStore
-    @Binding var page: Page
     let plan: Plan
     let last: Bool
+    let busy: Bool
+    let today: () -> Binding<DailySchedule>
+    let open: (Int?, Int) -> Void
+    let details: () -> Void
+    var remove: (() -> Void)? = nil
     @ViewState private var expanded = true
     @ViewState private var arranging = false
 
@@ -44,7 +47,7 @@ struct PlanBranch: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 Button {
-                    openPlan()
+                    open(nil, 1)
                 } label: {
                     HStack(alignment: .top, spacing: 10) {
                         PlanSymbol(plan: plan).frame(width: 18, height: 18)
@@ -62,15 +65,15 @@ struct PlanBranch: View {
                 }
                 .buttonStyle(.plain).help(plan.name)
                 .contextMenu {
-                    Button(localized("继续推进")) { openPlan() }
+                    Button(localized("继续推进")) { open(nil, 1) }
                     Button(localized("安排今日")) { arranging = true }
-                    Button(localized("计划详情")) {
-                        store.resume(plan.id)
-                        page = .editor(plan.outline)
+                    Button(localized("计划详情"), action: details)
+                    if let remove {
+                        Button(localized("移除"), systemImage: "trash", role: .destructive, action: remove)
                     }
                 }
                 .popover(isPresented: $arranging) {
-                    let schedule = store.scheduleBinding(for: DailySchedule.key(for: Date()))
+                    let schedule = today()
                     let task = schedule.wrappedValue.tasks.first { $0.id == plan.id }
                     TaskEditor(
                         task: task ?? DailyTask(id: plan.id, planID: plan.id),
@@ -120,7 +123,7 @@ struct PlanBranch: View {
                 ForEach(stage.lessons.indices, id: \.self) { i in
                     let label = "\(index + 1).\(i + 1)  \(stage.lessons[i].title)"
                     Button {
-                        openPlan(at: index + 1, lesson: i + 1)
+                        open(index + 1, i + 1)
                     } label: {
                         if current && i + 1 == route.lesson {
                             Label(label, systemImage: "checkmark")
@@ -130,7 +133,7 @@ struct PlanBranch: View {
                     }
                 }
             } else {
-                Button(current ? localized("继续推进") : localized("设为当前阶段")) { openPlan(at: index + 1) }
+                Button(current ? localized("继续推进") : localized("设为当前阶段")) { open(index + 1, 1) }
                 ForEach(stage.steps.indices, id: \.self) { i in
                     Text("\(i + 1). \(stage.steps[i])")
                 }
@@ -147,7 +150,7 @@ struct PlanBranch: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8).contentShape(.rect)
         }
-        .menuIndicator(.hidden).buttonStyle(.plain).disabled(store.busy)
+        .menuIndicator(.hidden).buttonStyle(.plain).disabled(busy)
         .help(route.isCourse ? localized("切换章节") : localized("切换阶段"))
         .background(alignment: .leading) {
             BranchTrack(
@@ -157,13 +160,6 @@ struct PlanBranch: View {
         }
     }
 
-    private func openPlan(at stage: Int? = nil, lesson: Int = 1) {
-        store.resume(plan.id)
-        if let stage, stage != plan.route?.stage || lesson != (plan.route?.lesson ?? 1) {
-            store.moveTo(stage, lesson: lesson)
-        }
-        page = .plan
-    }
 }
 
 private struct BranchTrack: View {

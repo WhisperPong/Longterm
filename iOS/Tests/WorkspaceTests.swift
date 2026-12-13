@@ -8,8 +8,9 @@ extension MobileTests {
         var space = MobileWorkspace()
         try expect(space.plan.isDraft && space.library.active.isEmpty, "First launch must not create a plan")
         let firstPlan = space.plan.id
-        let draft = Examples.course
-        try expect(draft.complete && Examples.practice.complete, "Offline routes incomplete")
+        let draft = TestPlans.course
+        try mustThrow("Editor created an unreviewed plan") { try space.editPlan(draft) }
+        try expect(draft.complete && TestPlans.practice.complete, "Invalid test fixture")
         try mustThrow("Manually created an unreviewed plan") { try space.confirm(draft) }
         let first = space.turn(text: "想了解数据", model: model)
         let question = "你能举个例子吗？"
@@ -42,6 +43,12 @@ extension MobileTests {
         space.editProposal(edited)
         try space.confirm(edited)
         try expect(space.plan.id == firstPlan && space.session.proposal == nil, "Confirmation changed identity")
+        var revised = space.plan.outline
+        revised.name = "更新后的课程"
+        revised.route.stages.append(revised.route.stages[0])
+        try space.editPlan(revised)
+        try expect(space.plan.id == firstPlan && space.plan.name == revised.name, "Editor lost identity")
+        try mustThrow("Changed course to practice") { try space.editPlan(TestPlans.practice) }
         space.move(to: 1, lesson: 2)
         try expect(space.plan.route?.currentLesson?.title == "修改后的内容", "Manual edit or jump lost")
         let next = space.plan.route!.followingLesson!
@@ -51,7 +58,7 @@ extension MobileTests {
         try expect(space.plan.route?.stage == 2, "Invalid movement changed progress")
         space.draft = "课程未发送"
         space.journal.memory = "记忆 A"
-        space.openExample(Examples.practice)
+        try space.addTestPlan(TestPlans.practice)
         let practice = space.plan.id
         try expect(space.journal.entries.isEmpty && space.draft.isBlank, "Plan isolation")
         space.journal.memory = "记忆 B"
@@ -64,8 +71,8 @@ extension MobileTests {
         try expect(body.contains("记忆 B") && !body.contains("记忆 A") && !body.contains("实践笔记"), "Plan data leak")
         space.startPlan()
         try expect(space.journal.entries.isEmpty && space.plan.isDraft, "Unexpected state in new plan")
-        space.openExample(Examples.practice)
-        try expect(space.plan.id == practice, "Duplicate example")
+        space.resume(practice)
+        try expect(space.plan.id == practice, "Lost practice plan")
         space.resume(firstPlan)
         try space.save(file)
         space = try MobileWorkspace.load(file)
@@ -113,9 +120,42 @@ extension MobileTests {
                 && request.value(forHTTPHeaderField: "Authorization") == "Bearer test", "Wrong API request")
     }
 
+    static func lessonConversation() async throws {
+        var space = MobileWorkspace()
+        try space.addTestPlan(TestPlans.course)
+        let model = Model(provider: "chatgpt", id: "test")
+        let question = space.plan.route!.explanationRequest!
+        try expect(question.contains("1.1  Topic"), "Lesson shortcut omitted its position")
+        let opening = space.turn(text: question, model: model)
+        let explanation = "Look at this case. What changes?"
+        let result = try await AgentBridge().run(opening) { body, receive in
+            let request = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+            let input = request["input"] as! [[String: Any]]
+            try expect(input.last?["content"] as? String == question, "Wrong lesson prompt")
+            try expect(request["tool_choice"] as? String == "auto", "Lesson forced an interview")
+            _ = try receive(json(["type": "response.output_text.delta", "delta": explanation]))
+            _ = try receive(json(["type": "response.completed", "response": ["output": []]]))
+        } update: { _, _ in
+        }
+        try space.record(result, for: opening)
+        space.note("Private reflection")
+        let answer = space.turn(text: "Here is my explanation.", model: model)
+        try expect(
+            answer.history.map(\.text) == [question, explanation], "Follow-up lost context or exposed notes")
+        try space.record(AgentReply(text: "Try the second case."), for: answer)
+        try expect(space.session.proposal == nil && space.plan.route?.lesson == 1, "Reply changed progress")
+        space.move(to: 2)
+        let next = space.turn(text: space.plan.route!.explanationRequest!, model: model)
+        try expect(
+            next.prompt.text.contains("2.1  Topic") && next.prompt.plan?.route.stage == 2, "Old lesson sent")
+        try expect(next.history.count == 4 && space.journal.entries.count == 5, "Jump added or lost messages")
+        try expect(next.history.allSatisfy { $0.position == "1.1  Topic" }, "Jump relabeled the dialogue")
+        try expect(TestPlans.practice.route.explanationRequest == nil, "Practice used course prompt")
+    }
+
     static func streamValidation() async throws {
         var workspace = MobileWorkspace()
-        workspace.openExample(Examples.course)
+        try workspace.addTestPlan(TestPlans.course)
         let model = Model(provider: "chatgpt", id: "test")
         let turn = workspace.turn(text: "讲解", model: model)
         let delta = try json(["type": "response.output_text.delta", "delta": "这里是 **Markdown**。"])

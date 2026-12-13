@@ -18,6 +18,18 @@
 		A410C9D6A764731000000109 /* AppIcon.icon */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000209 /* AppIcon.icon */; };
 		A410C9D6A764731000000110 /* LongtermAgent.js */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000210 /* LongtermAgent.js */; };
 		A410C9D6A764731000000111 /* Notices.txt */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000211 /* Notices.txt */; };
+		A410C9D6A764731000000113 /* Provider.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000213 /* Provider.swift */; };
+		A410C9D6A764731000000114 /* ProviderIcon.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000214 /* ProviderIcon.swift */; };
+		A410C9D6A764731000000115 /* DailyBoard.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000215 /* DailyBoard.swift */; };
+		A410C9D6A764731000000116 /* DayRuler.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000216 /* DayRuler.swift */; };
+		A410C9D6A764731000000117 /* TaskEditor.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000217 /* TaskEditor.swift */; };
+		A410C9D6A764731000000118 /* PlanTree.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000218 /* PlanTree.swift */; };
+		A410C9D6A764731000000121 /* SettingsPage.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000221 /* SettingsPage.swift */; };
+		A410C9D6A764731000000123 /* CourseChapter.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000223 /* CourseChapter.swift */; };
+		A410C9D6A764731000000122 /* RouteStages.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000222 /* RouteStages.swift */; };
+		A410C9D6A764731000000124 /* PlanProgress.swift */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000224 /* PlanProgress.swift */; };
+		A410C9D6A764731000000119 /* ProviderModels.json */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000219 /* ProviderModels.json */; };
+		A410C9D6A764731000000120 /* ProviderIcons.xcassets */ = {isa = PBXBuildFile; fileRef = A410C9D6A764731000000220 /* ProviderIcons.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +46,18 @@
 		A410C9D6A764731000000210 /* LongtermAgent.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = LongtermAgent.js; path = Generated/LongtermAgent.js; sourceTree = "<group>"; };
 		A410C9D6A764731000000211 /* Notices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = Notices.txt; path = Generated/Notices.txt; sourceTree = "<group>"; };
 		A410C9D6A764731000000212 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Resources/en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		A410C9D6A764731000000213 /* Provider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Provider.swift; path = Provider.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000214 /* ProviderIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProviderIcon.swift; path = ProviderIcon.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000215 /* DailyBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DailyBoard.swift; path = DailyBoard.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000216 /* DayRuler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DayRuler.swift; path = DayRuler.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000217 /* TaskEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TaskEditor.swift; path = TaskEditor.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000218 /* PlanTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanTree.swift; path = PlanTree.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000221 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsPage.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000223 /* CourseChapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CourseChapter.swift; path = CourseChapter.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000222 /* RouteStages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteStages.swift; path = RouteStages.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000224 /* PlanProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanProgress.swift; path = PlanProgress.swift; sourceTree = "<group>"; };
+		A410C9D6A764731000000219 /* ProviderModels.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = ProviderModels.json; path = Generated/ProviderModels.json; sourceTree = "<group>"; };
+		A410C9D6A764731000000220 /* ProviderIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = ProviderIcons.xcassets; path = Generated/ProviderIcons.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -53,6 +77,8 @@
 				A410C9D6A764731000000209 /* AppIcon.icon */,
 				A410C9D6A764731000000210 /* LongtermAgent.js */,
 				A410C9D6A764731000000211 /* Notices.txt */,
+				A410C9D6A764731000000219 /* ProviderModels.json */,
+				A410C9D6A764731000000220 /* ProviderIcons.xcassets */,
 				A410C9D6A764731000000002 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -69,6 +95,16 @@
 				A410C9D6A764731000000205 /* Formula.swift */,
 				A410C9D6A764731000000206 /* CodeSnippet.swift */,
 				A410C9D6A764731000000207 /* Typography.swift */,
+				A410C9D6A764731000000213 /* Provider.swift */,
+				A410C9D6A764731000000214 /* ProviderIcon.swift */,
+				A410C9D6A764731000000215 /* DailyBoard.swift */,
+				A410C9D6A764731000000216 /* DayRuler.swift */,
+				A410C9D6A764731000000217 /* TaskEditor.swift */,
+				A410C9D6A764731000000218 /* PlanTree.swift */,
+				A410C9D6A764731000000221 /* SettingsPage.swift */,
+				A410C9D6A764731000000223 /* CourseChapter.swift */,
+				A410C9D6A764731000000222 /* RouteStages.swift */,
+				A410C9D6A764731000000224 /* PlanProgress.swift */,
 				A410C9D6A764731000000208 /* Localizable.strings */,
 			);
 			name = Shared;
@@ -118,6 +154,8 @@
 				A410C9D6A764731000000108 /* Localizable.strings */,
 				A410C9D6A764731000000109 /* AppIcon.icon */,
 				A410C9D6A764731000000110 /* LongtermAgent.js */,
+				A410C9D6A764731000000119 /* ProviderModels.json */,
+				A410C9D6A764731000000120 /* ProviderIcons.xcassets */,
 				A410C9D6A764731000000111 /* Notices.txt */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -136,6 +174,16 @@
 				A410C9D6A764731000000104 /* MarkdownReply.swift */,
 				A410C9D6A764731000000105 /* Formula.swift */,
 				A410C9D6A764731000000106 /* CodeSnippet.swift */,
+				A410C9D6A764731000000113 /* Provider.swift */,
+				A410C9D6A764731000000114 /* ProviderIcon.swift */,
+				A410C9D6A764731000000115 /* DailyBoard.swift */,
+				A410C9D6A764731000000116 /* DayRuler.swift */,
+				A410C9D6A764731000000117 /* TaskEditor.swift */,
+				A410C9D6A764731000000118 /* PlanTree.swift */,
+				A410C9D6A764731000000121 /* SettingsPage.swift */,
+				A410C9D6A764731000000123 /* CourseChapter.swift */,
+				A410C9D6A764731000000122 /* RouteStages.swift */,
+				A410C9D6A764731000000124 /* PlanProgress.swift */,
 				A410C9D6A764731000000107 /* Typography.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -182,7 +230,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Longterm;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -207,7 +255,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Longterm;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";

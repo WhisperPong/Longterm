@@ -24,32 +24,7 @@ struct PlanEditor: View {
             }
             VStack(alignment: .leading, spacing: 9) {
                 Text(proposal.route.heading).font(Typography.section)
-                if !proposal.route.stages.isEmpty {
-                    Picker(
-                        proposal.route.isCourse ? localized("当前章") : localized("当前阶段"),
-                        selection: Binding(
-                            get: { proposal.route.stage }, set: { proposal.route.move(to: $0) }
-                        )
-                    ) {
-                        ForEach(Array(proposal.route.stages.enumerated()), id: \.offset) { index, stage in
-                            Text("\(index + 1). \(stage.title)").tag(index + 1)
-                        }
-                    }
-                    if let lesson = proposal.route.lesson, proposal.route.currentLesson != nil {
-                        let chapter = proposal.route.stage
-                        let lessons = proposal.route.stages[chapter - 1].lessons
-                        Picker(
-                            localized("当前节"),
-                            selection: Binding(
-                                get: { lesson }, set: { proposal.route.move(to: chapter, lesson: $0) }
-                            )
-                        ) {
-                            ForEach(lessons.indices, id: \.self) { index in
-                                Text("\(chapter).\(index + 1)  \(lessons[index].title)").tag(index + 1)
-                            }
-                        }
-                    }
-                }
+                RoutePositionPickers(route: $proposal.route)
                 RouteStages(route: $proposal.route, editing: true)
             }
             VStack(alignment: .leading, spacing: 9) {

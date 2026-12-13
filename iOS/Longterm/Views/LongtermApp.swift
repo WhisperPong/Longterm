@@ -11,11 +11,27 @@ extension Color {
         })
 }
 
+struct CompactGlassButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.sprig)
+            .padding(.horizontal, 11)
+            .frame(minWidth: 32, minHeight: 32)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+    }
+}
+
 @main
 struct LongtermApp: App {
     @StateObject private var store = MobileStore()
     @StateObject private var providers = MobileProviders()
     @AppStorage("language") private var language = AppLanguage.chinese
+    @AppStorage("appearance") private var appearance = "system"
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -25,6 +41,7 @@ struct LongtermApp: App {
                 .environmentObject(store)
                 .environmentObject(providers)
                 .tint(Color.sprig)
+                .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
                 .task { await providers.load() }
                 .onChange(of: scenePhase) {
                     if scenePhase != .active { store.save() }
@@ -33,101 +50,80 @@ struct LongtermApp: App {
     }
 }
 
+enum MobileSettings: Equatable {
+    case general
+    case providers(Provider?)
+}
+
+extension MobileStore {
+    func scheduleBinding(for day: String) -> Binding<DailySchedule> {
+        Binding(
+            get: { self.workspace.library.schedule(for: day) },
+            set: { schedule in self.update { $0.setSchedule(schedule, for: day) } }
+        )
+    }
+}
+
 struct WorkspaceView: View {
     let language: AppLanguage
     @EnvironmentObject private var store: MobileStore
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var column = NavigationSplitViewColumn.detail
-    @State private var settings = false
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var today = true
+    @State private var settings: MobileSettings?
     @State private var removing: Plan?
+    @State private var search = ""
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
+
+    private var library: Library { store.workspace.library }
+    private var compact: Bool { sizeClass == .compact }
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $column) {
-            List(
-                selection: Binding<UUID?>(
-                    get: { store.plan.id },
-                    set: { id in
-                        guard let id else { return }
-                        store.update { $0.resume(id) }
-                        column = .detail
-                    }
-                )
-            ) {
-                if let draft = store.workspace.library.plans.first(where: \.isDraft) {
-                    Section {
-                        NavigationLink(value: draft.id) {
-                            let pending = store.workspace.library.sessions.first { $0.planID == draft.id }
-                            Label(
-                                pending?.title.isEmpty == false ? localized("正在构思") : localized("新建计划"),
-                                systemImage: "square.and.pencil")
-                        }
-                        .swipeActions { removeButton(draft) }
-                    }
-                }
-                if !store.workspace.library.active.isEmpty {
-                    Section(localized("长期计划")) {
-                        ForEach(store.workspace.library.active) { plan in
-                            NavigationLink(value: plan.id) {
-                                PlanRow(plan: plan).id(plan.route?.position)
-                            }
-                            .swipeActions { removeButton(plan) }
-                            .contextMenu { removeButton(plan) }
-                        }
-                    }
-                }
-                Section {
-                    Button {
-                        settings = true
-                    } label: {
-                        Label(localized("设置"), systemImage: "gearshape")
-                    }.foregroundStyle(.primary)
-                }
-            }
-            .navigationTitle("Longterm")
-            .toolbar {
-                if !store.plan.isDraft {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(localized("新建计划"), systemImage: "plus") { start() }
-                    }
-                }
-            }
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $column) {
+            sidebar.navigationSplitViewColumnWidth(min: 230, ideal: 268, max: 360)
         } detail: {
-            ConversationView(settings: $settings)
-                .id(store.plan.id)
-                .navigationTitle(store.plan.isDraft ? localized("新建计划") : store.plan.name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if store.plan.isDraft && store.workspace.session.brief == nil {
-                            Button(localized("设置"), systemImage: "gearshape") { settings = true }
-                        } else {
-                            Button(localized("计划详情"), systemImage: "list.bullet") { store.showDetails.toggle() }
+            NavigationStack {
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        Color(.systemBackground).ignoresSafeArea()
+                        if settings == nil {
+                            LinearGradient(
+                                colors: [.indigo.opacity(today ? 0.095 : 0.035), .teal.opacity(0.018)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            ).ignoresSafeArea()
                         }
                     }
-                }
-                .inspector(isPresented: $store.showDetails) {
-                    PlanDetails()
-                        .inspectorColumnWidth(min: 300, ideal: 355, max: 430)
-                        .presentationDetents([.medium, .large])
-                }
+                    .navigationBarTitleDisplayMode(.inline)
+            }
         }
         .navigationSplitViewStyle(.balanced)
-        .id(language.rawValue)
-        .sheet(isPresented: $settings) { ProviderSettings() }
+        .inspector(
+            isPresented: Binding(
+                get: { !today && settings == nil && store.showDetails },
+                set: { store.showDetails = $0 }
+            )
+        ) {
+            PlanDetails().id(store.plan.id)
+                .inspectorColumnWidth(min: 300, ideal: 355, max: 430)
+                .presentationDetents([.medium, .large])
+        }
+        .id(language)
         .confirmationDialog(
             localized("移除这个计划和本机记录？"),
-            isPresented: Binding(
-                get: { removing != nil }, set: { if !$0 { removing = nil } }
-            ), titleVisibility: .visible, presenting: removing
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible, presenting: removing
         ) { plan in
             Button(localized("移除"), role: .destructive) {
-                store.update { $0.removePlan(plan.id) }
+                let current = store.plan.id == plan.id
+                if store.update({ $0.removePlan(plan.id) }), current { goHome() }
             }
         }
         .alert(
             localized("Longterm 提示"),
-            isPresented: Binding(
-                get: { store.error != nil }, set: { if !$0 { store.error = nil } }
-            )
+            isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })
         ) {
             Button(localized("好"), role: .cancel) {}
         } message: {
@@ -135,8 +131,209 @@ struct WorkspaceView: View {
         }
     }
 
+    @ViewBuilder private var detail: some View {
+        if let settings {
+            Group {
+                switch settings {
+                case .general:
+                    GeneralSettings(openProviders: { showSettings(.providers(nil)) }, cleared: goHome)
+                case .providers(let provider):
+                    ProviderSettings(provider: provider ?? .openai)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(localized("返回应用"), systemImage: "xmark") { self.settings = nil }
+                }
+            }
+        } else if today {
+            TimelineView(.everyMinute) { context in
+                let day = DailySchedule.key(for: context.date)
+                DailyBoard(
+                    date: context.date, plans: library.active, schedule: store.scheduleBinding(for: day),
+                    newPlan: start
+                ) { plan, details in
+                    open(plan, details: details)
+                }
+                .id(day)
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !library.active.isEmpty {
+                        Button(localized("新建计划"), systemImage: "square.and.pencil", action: start)
+                    }
+                    if compact || columns == .detailOnly {
+                        Button(localized("设置"), systemImage: "gearshape") { showSettings(.general) }
+                    }
+                }
+            }
+        } else {
+            ConversationView { provider in showSettings(.providers(provider)) }
+                .id(store.plan.id)
+                .navigationTitle(store.plan.isDraft ? localized("新建计划") : store.plan.name)
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if compact || columns == .detailOnly {
+                            Button(localized("今日"), systemImage: "sun.max", action: goHome)
+                        }
+                        if store.plan.isDraft && store.workspace.session.brief == nil {
+                            Button(localized("设置"), systemImage: "gearshape") { showSettings(.general) }
+                        } else {
+                            Button(localized("计划详情"), systemImage: "sidebar.right") {
+                                store.showDetails.toggle()
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let settings {
+                row(localized("返回应用"), "arrow.left") {
+                    self.settings = nil
+                    column = .detail
+                }.foregroundStyle(.secondary).padding(.bottom, 10)
+                row(localized("通用"), "gearshape", selected: settings == .general) {
+                    showSettings(.general)
+                }
+                row(localized("模型服务商"), "square.stack.3d.up", selected: settings != .general) {
+                    showSettings(.providers(nil))
+                }
+                Spacer()
+            } else {
+                row(localized("今日"), "sun.max", selected: today, action: goHome).keyboardShortcut("1")
+                row(localized("新建计划"), "plus.circle", selected: !today && store.plan.isDraft, action: start)
+                    .keyboardShortcut("n")
+                    .contextMenu {
+                        if let draft = library.plans.first(where: \.isDraft),
+                            let session = library.sessions.first(where: { $0.planID == draft.id }),
+                            !session.title.isEmpty || !session.draft.isBlank
+                        {
+                            removeButton(draft)
+                        }
+                    }
+                planHeading.padding(.top, 12)
+                planList
+                row(localized("设置"), "gearshape") { showSettings(.general) }.keyboardShortcut(",")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .navigationTitle(settings == nil ? "Longterm" : localized("设置"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var planHeading: some View {
+        HStack(spacing: 8) {
+            if searching {
+                Image(systemName: "magnifyingglass")
+                TextField(localized("搜索计划"), text: $search)
+                    .focused($searchFocused).onAppear { searchFocused = true }
+                Button(localized("清除搜索"), systemImage: "xmark.circle.fill", action: endSearch)
+                    .labelStyle(.iconOnly)
+            } else {
+                Text(today ? localized("计划进度") : localized("长期计划")).font(.subheadline)
+                Spacer()
+                if !library.active.isEmpty {
+                    Button(localized("搜索计划"), systemImage: "magnifyingglass") { searching = true }
+                        .labelStyle(.iconOnly).keyboardShortcut("f")
+                }
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary).frame(minHeight: 42).padding(.horizontal, 10)
+    }
+
+    private var planList: some View {
+        let plans = library.active.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if plans.isEmpty {
+                    Text(search.isEmpty ? localized("暂无计划") : localized("没有匹配的计划"))
+                        .foregroundStyle(.tertiary).font(.subheadline).padding(.horizontal, 10)
+                }
+                ForEach(plans) { plan in
+                    if today && !searching {
+                        PlanBranch(
+                            plan: plan, last: plan.id == plans.last?.id, busy: store.busy,
+                            today: { store.scheduleBinding(for: DailySchedule.key(for: Date())) },
+                            open: { stage, lesson in open(plan, stage: stage, lesson: lesson) },
+                            details: { open(plan, details: true) },
+                            remove: { removing = plan })
+                    } else {
+                        Button {
+                            open(plan)
+                        } label: {
+                            HStack(spacing: 11) {
+                                PlanSymbol(plan: plan).frame(width: 20)
+                                Text(plan.name).lineLimit(2)
+                                if store.busy && plan.id == store.plan.id { ProgressView().controlSize(.small) }
+                            }
+                        }
+                        .buttonStyle(SidebarItem(selected: !today && plan.id == store.plan.id))
+                        .contextMenu {
+                            Button(localized("计划详情"), systemImage: "sidebar.right") { open(plan, details: true) }
+                            removeButton(plan)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func row(
+        _ title: String, _ symbol: String, selected: Bool = false, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: symbol).font(.body.weight(.light)).frame(width: 20)
+                Text(title)
+            }
+        }.buttonStyle(SidebarItem(selected: selected))
+    }
+
+    private func endSearch() {
+        search = ""
+        searching = false
+    }
+
+    private func goHome() {
+        endSearch()
+        store.showDetails = false
+        settings = nil
+        today = true
+        column = .detail
+    }
+
     private func start() {
-        store.update { $0.startPlan() }
+        guard store.update({ $0.startPlan() }) else { return }
+        endSearch()
+        today = false
+        column = .detail
+    }
+
+    private func open(_ plan: Plan, stage: Int? = nil, lesson: Int = 1, details: Bool = false) {
+        guard
+            store.update({ workspace in
+                workspace.resume(plan.id)
+                if let stage, stage != plan.route?.stage || lesson != (plan.route?.lesson ?? 1) {
+                    workspace.move(to: stage, lesson: lesson)
+                }
+            })
+        else { return }
+        endSearch()
+        today = false
+        store.showDetails = details
+        column = .detail
+    }
+
+    private func showSettings(_ tab: MobileSettings) {
+        endSearch()
+        store.showDetails = false
+        settings = tab
+        columns = .all
         column = .detail
     }
 
@@ -145,20 +342,18 @@ struct WorkspaceView: View {
     }
 }
 
-private struct PlanRow: View {
-    let plan: Plan
+private struct SidebarItem: ButtonStyle {
+    let selected: Bool
 
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(plan.name).lineLimit(2)
-                if let position = plan.route?.position {
-                    Text(position).lineLimit(2).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 5)
-        } icon: {
-            Image(systemName: plan.route?.isCourse == true ? "book" : "pencil.and.outline")
-        }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 10)
+            .background(
+                Color.primary.opacity(selected || configuration.isPressed ? 0.085 : 0),
+                in: .rect(cornerRadius: 12)
+            )
+            .contentShape(.rect)
     }
 }

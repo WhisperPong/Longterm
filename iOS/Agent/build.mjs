@@ -1,6 +1,7 @@
 import { build } from "esbuild";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { MODELS } from "./node_modules/@earendil-works/pi-ai/dist/models.generated.js";
 
 const output = "../Generated/LongtermAgent.js";
 const { metafile } = await build({
@@ -48,4 +49,27 @@ const notices = await Promise.all([...included].map(async path => path === "Pi"
     ? "Pi (pi-agent-core, pi-ai)\n" + mit.replace("2026 WhisperPong", "2025 Mario Zechner")
     : path.split("/")[1] + "\n" + await readFile(path, "utf8")));
 
+const icons = "../../Sources/Longterm/Resources/Icons";
+notices.push("Lobe Icons\n" + await readFile(icons + "/LobeIcons-LICENSE.txt", "utf8"));
 await writeFile("../Generated/Notices.txt", ["Longterm\n" + mit, ...notices].join("\n\n"));
+
+// Export only display metadata from the pinned Pi catalog. All requests stay in Swift.
+const providers = ["openai", "anthropic", "google", "deepseek", "openrouter"];
+const models = providers.flatMap(provider => Object.values(MODELS[provider])
+    .filter(({ id }) => !/(?:^|[-/])(realtime|image|live|computer-use|deep-research|robotics)(?:-|$)/.test(id))
+    .map(({ id, name }) => ({ provider, id, name })));
+await writeFile("../Generated/ProviderModels.json", JSON.stringify(models));
+
+const catalog = "../Generated/ProviderIcons.xcassets";
+const info = { author: "xcode", version: 1 };
+await mkdir(catalog, { recursive: true });
+await writeFile(catalog + "/Contents.json", JSON.stringify({ info }));
+for (const name of ["codex", "openai", "anthropic", "gemini", "deepseek", "openrouter"]) {
+    const dir = catalog + "/provider-" + name + ".imageset";
+    const filename = name + ".svg";
+    await mkdir(dir, { recursive: true });
+    await copyFile(icons + "/" + filename, dir + "/" + filename);
+    await writeFile(dir + "/Contents.json", JSON.stringify({
+        images: [{ idiom: "universal", filename }], info, properties: { "preserves-vector-representation": true },
+    }));
+}

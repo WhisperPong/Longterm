@@ -8,7 +8,7 @@ final class MobileProviders: ObservableObject {
         let url: URL
     }
 
-    @Published private(set) var compatible: CompatibleAPI?
+    @Published private(set) var api = APIProviders()
     @Published private(set) var registration = ChatGPTRegistration()
     @Published private(set) var catalog: [Model] = []
     @Published private(set) var browser: LoginPage?
@@ -21,27 +21,33 @@ final class MobileProviders: ObservableObject {
 
     var connected: Bool { registration.session != nil }
     var canInfer: Bool { registration.session?.canInfer == true }
-    var models: [Model] {
-        catalog + (compatible?.modelIDs.map { Model(provider: "compatible", id: $0) } ?? [])
-    }
+    var models: [Model] { catalog + api.models }
 
     func load() async {
         do {
-            compatible = try CredentialStore.read("compatible")
+            var loaded = APIProviders()
+            try loaded.loadCatalog()
+            for provider in Provider.apiProviders where provider != .compatible {
+                loaded.keys[provider] = try CredentialStore.read(provider.rawValue)
+            }
+            loaded.compatible = try CredentialStore.read(Provider.compatible.rawValue)
+            api = loaded
             if let saved: ChatGPTRegistration = try CredentialStore.read("chatgpt") { registration = saved }
             if canInfer { await reloadCatalog() }
         } catch { self.error = error.localizedDescription }
     }
 
     func selected(in library: Library) -> Model? {
-        if let selected = library.current.model ?? library.lastModel {
-            return models.first { $0 == selected }
-        }
-        return models.first
+        Model.selected(in: library, from: models, account: Provider.codex.modelKey)
     }
 
     func destination(_ model: Model) -> String {
-        model.provider == "chatgpt" ? "OpenAI · ChatGPT" : compatible?.base.absoluteString ?? ""
+        switch model.service {
+        case .codex: "OpenAI · ChatGPT"
+        case .compatible: api.compatible?.base.absoluteString ?? Provider.compatible.name
+        case .some(let service): service.name
+        case nil: model.provider
+        }
     }
 
     func allow(_ model: Model, in plan: UUID) {
@@ -54,20 +60,31 @@ final class MobileProviders: ObservableObject {
 
     func revokePermissions() { allowed.removeAll() }
 
-    func saveAPI(address: String, key: String, models: String) throws {
-        let provider = try CompatibleAPI(address: address, key: key, models: models)
-        try CredentialStore.write(provider, account: "compatible")
-        compatible = provider
-        allowed.removeAll()
+    func saveAPI(_ provider: Provider, address: String, key: String, models: String) throws {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, provider != .codex else { throw AppError(localized("输入 API 密钥")) }
+        if provider == .compatible {
+            let config = try CompatibleAPI(address: address, key: key, models: models)
+            try CredentialStore.write(config, account: provider.rawValue)
+            api.compatible = config
+        } else {
+            try CredentialStore.write(key, account: provider.rawValue)
+            api.keys[provider] = key
+        }
+        revokePermissions()
         error = nil
     }
 
-    func removeAPI() {
-        do {
-            try CredentialStore.delete("compatible")
-            compatible = nil
-            allowed.removeAll()
-        } catch { self.error = error.localizedDescription }
+    func removeAPI(_ provider: Provider) throws {
+        guard provider != .codex else { return }
+        try CredentialStore.delete(provider.rawValue)
+        if provider == .compatible {
+            api.compatible = nil
+        } else {
+            api.keys[provider] = nil
+        }
+        revokePermissions()
+        error = nil
     }
 
     private func save(_ next: ChatGPTRegistration) throws {
@@ -164,21 +181,17 @@ final class MobileProviders: ObservableObject {
         guard canSend(model, in: plan), models.contains(model) else {
             throw AppError(localized("请先选择模型并允许发送。"))
         }
-        let token: String
-        let url: URL
-        if model.provider == "chatgpt" {
-            token = try await accessToken()
-            url = ServiceClient.api.appending(path: "responses")
-        } else if let compatible, model.provider == "compatible" {
-            token = compatible.key
-            url = compatible.base.appending(path: "chat/completions")
-        } else {
-            throw AppError(localized("选择模型"))
-        }
+        let accessToken = model.service == .codex ? try await accessToken() : nil
         return { body, receive in
             try Task.checkCancellation()
             guard self.canSend(model, in: plan) else { throw CancellationError() }
-            let request = ServiceClient.request(url: url, token: token, body: body)
+            let request: URLRequest
+            if let accessToken {
+                request = ServiceClient.request(
+                    url: ServiceClient.api.appending(path: "responses"), token: accessToken, body: body)
+            } else {
+                request = try self.api.request(for: model, body: body)
+            }
             try await ServiceClient.stream(request, receive: receive)
         }
     }

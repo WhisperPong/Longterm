@@ -80,6 +80,11 @@ struct Route: Codable, Equatable {
         return "\(stage).\(lesson)  \(currentLesson.title)"
     }
 
+    var explanationRequest: String? {
+        guard currentLesson != nil, let position else { return nil }
+        return String(format: localized("请讲解「%@」，举个例子，再让我用自己的话解释。"), position)
+    }
+
     var followingLesson: (chapter: Int, lesson: Int)? {
         guard let lesson, currentLesson != nil else { return nil }
         if lesson < stages[stage - 1].lessons.count { return (stage, lesson + 1) }
@@ -231,6 +236,11 @@ struct Library: Codable {
         schedules?[day] = schedule
     }
 
+    mutating func clearSchedule(forPlan id: UUID) {
+        guard let days = schedules?.keys else { return }
+        for day in days { schedules?[day]?.removePlan(id) }
+    }
+
     mutating func startPlan() {
         if let draft = plans.first(where: \.isDraft) {
             resume(draft.id)
@@ -305,6 +315,15 @@ struct Model: Hashable, Codable {
     var name: String?
 
     var label: String { name ?? id }
+
+    static func selected(in library: Library, from models: [Model], account: String) -> Model? {
+        if let choice = library.current.model ?? library.lastModel {
+            return models.first { $0 == choice }
+        }
+        guard library.current.title.isEmpty else { return nil }
+        if models.count == 1 || models.allSatisfy({ $0.provider == account }) { return models.first }
+        return nil
+    }
 
     static func == (lhs: Model, rhs: Model) -> Bool {
         lhs.provider == rhs.provider && lhs.id == rhs.id

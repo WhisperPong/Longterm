@@ -104,9 +104,16 @@ enum ServiceClient {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
-    static func request(url: URL, token: String, body: Data? = nil) -> URLRequest {
+    static func request(
+        url: URL, token: String, body: Data? = nil, provider: Provider = .compatible
+    ) -> URLRequest {
         var request = URLRequest(url: url)
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if provider == .anthropic {
+            request.setValue(token, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        } else {
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        }
         if let body {
             request.httpMethod = "POST"
             request.httpBody = body

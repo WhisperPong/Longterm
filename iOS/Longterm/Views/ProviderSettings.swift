@@ -1,118 +1,6 @@
 import SafariServices
 import SwiftUI
 
-struct ProviderSettings: View {
-    @EnvironmentObject private var providers: MobileProviders
-    @EnvironmentObject private var store: MobileStore
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("language") private var language = AppLanguage.chinese
-    @State private var erase = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker(localized("语言"), selection: $language) {
-                        Text("简体中文").tag(AppLanguage.chinese)
-                        Text("English").tag(AppLanguage.english)
-                    }
-                }
-                Section {
-                    if providers.connected {
-                        Label(
-                            providers.canInfer ? localized("已连接 ChatGPT") : localized("尚未授权使用 ChatGPT 额度"),
-                            systemImage: providers.canInfer
-                                ? "checkmark.circle" : "person.crop.circle.badge.exclamationmark")
-                        if providers.canInfer {
-                            Button {
-                                Task { await providers.reloadCatalog() }
-                            } label: {
-                                LabeledContent(
-                                    localized("刷新模型"),
-                                    value: String(format: localized("%d 个模型"), providers.catalog.count))
-                            }
-                            Link(localized("管理用量"), destination: ServiceClient.usage)
-                        }
-                        Button(localized("退出登录"), role: .destructive) {
-                            Task { await providers.disconnect(forget: false) }
-                        }
-                    }
-                    if !providers.canInfer {
-                        Button {
-                            providers.connect()
-                        } label: {
-                            HStack {
-                                Spacer()
-                                Text(localized("使用 ChatGPT 继续")).font(.body.weight(.medium))
-                                Spacer()
-                            }.frame(minHeight: 36).contentShape(.rect)
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                    if providers.registration.clientID != nil && !providers.connected {
-                        Button(localized("忘记此账户"), role: .destructive) {
-                            Task { await providers.disconnect(forget: true) }
-                        }
-                    }
-                    if providers.busy { ProgressView().frame(maxWidth: .infinity) }
-                    if let error = providers.error { Text(error).font(.footnote).foregroundStyle(.secondary) }
-                } header: {
-                    Text("ChatGPT")
-                } footer: {
-                    Text(localized("通过浏览器连接 OpenAI。符合条件的请求会使用你的 ChatGPT 额度。未连接时也可以浏览本机计划、复述和记录。"))
-                }
-                .disabled(providers.busy || store.busy)
-                Section {
-                    NavigationLink {
-                        APIEditor()
-                    } label: {
-                        LabeledContent(
-                            localized("OpenAI 兼容"), value: providers.compatible?.base.host() ?? localized("添加"))
-                    }
-                } header: {
-                    Text(localized("其他模型服务"))
-                }.disabled(store.busy)
-                Section {
-                    NavigationLink(localized("数据与隐私")) { PrivacyView() }
-                    if !providers.allowed.isEmpty {
-                        Button(localized("下次发送前重新询问")) { providers.revokePermissions() }
-                    }
-                    Button(localized("清空本机计划和记录"), role: .destructive) { erase = true }
-                        .disabled(store.busy)
-                } footer: {
-                    Text(localized("本机独立保存。不会与 Mac 或其他设备同步。"))
-                }
-            }
-            .navigationTitle(localized("设置"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(localized("完成"), systemImage: "checkmark") { dismiss() }
-                }
-            }
-            .confirmationDialog(
-                localized("清空所有计划、对话、草稿和笔记？此操作无法撤销。"),
-                isPresented: $erase, titleVisibility: .visible
-            ) {
-                Button(localized("清空"), role: .destructive) {
-                    if store.update({ $0 = MobileWorkspace() }) {
-                        providers.revokePermissions()
-                        dismiss()
-                    }
-                }
-            }
-            .sheet(
-                item: Binding(
-                    get: { providers.browser },
-                    set: { if $0 == nil && providers.browser != nil { providers.cancelLogin() } }
-                )
-            ) { page in
-                LoginBrowser(url: page.url).ignoresSafeArea()
-            }
-        }
-    }
-}
-
 private struct LoginBrowser: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
@@ -121,83 +9,193 @@ private struct LoginBrowser: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
-private struct APIEditor: View {
+struct ProviderSettings: View {
+    @State var provider: Provider
     @EnvironmentObject private var providers: MobileProviders
-    @Environment(\.dismiss) private var dismiss
-    @State private var address = "https://api.openai.com/v1"
-    @State private var key = ""
-    @State private var models = ""
-    @State private var error: String?
-    @State private var remove = false
+    @EnvironmentObject private var store: MobileStore
 
     var body: some View {
-        Form {
-            Section {
-                TextField(localized("服务地址"), text: $address).keyboardType(.URL)
-                SecureField(localized("API 密钥"), text: $key)
-                TextField(localized("模型 ID"), text: $models, axis: .vertical)
-            } footer: {
-                Text(
-                    localized(
-                        "填写 HTTPS 基础地址和模型 ID，多个 ID 用逗号分隔。模型需支持流式 Chat Completions 和工具调用。密钥仅保存在本机钥匙串，修改时需重新输入。"))
+        SettingsPage(title: localized("模型服务商")) {
+            SettingsSection(title: localized("账号")) {
+                SettingRow(title: Provider.codex.name, detail: accountDetail, icon: .codex) {
+                    accountActions
+                }
+                .disabled(providers.busy || store.busy)
+                if let error = providers.error {
+                    Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+                }
             }
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            if let error { Text(error).foregroundStyle(.red).font(.footnote) }
-            if providers.compatible != nil {
-                Button(localized("移除服务商"), role: .destructive) { remove = true }
+            SettingsSection(title: localized("API 密钥")) {
+                SettingRow(title: localized("服务商"), detail: localized("可接入多个服务商，在输入框下方切换模型。")) {
+                    SettingMenu(value: provider.name, icon: provider) {
+                        ForEach(Provider.apiProviders, id: \.self) { item in
+                            Button {
+                                provider = item
+                            } label: {
+                                Label {
+                                    Text(item.name)
+                                } icon: {
+                                    ProviderIcon(provider: item, size: 18)
+                                }
+                                if providers.api.connected(item) { Text(localized("已配置")) }
+                            }
+                        }
+                    }
+                }
+                Divider()
+                APIEditor(provider: provider)
+                    .id(provider)
+                    .disabled(store.busy)
             }
         }
-        .navigationTitle(localized("OpenAI 兼容"))
-        .onAppear {
-            if let saved = providers.compatible {
-                address = saved.base.absoluteString
-                models = saved.modelIDs.joined(separator: ", ")
-            }
+        .font(.callout)
+        .sheet(
+            item: Binding(
+                get: { providers.browser },
+                set: { if $0 == nil && providers.browser != nil { providers.cancelLogin() } }
+            )
+        ) { page in
+            LoginBrowser(url: page.url).ignoresSafeArea()
         }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(localized("保存")) {
-                    do {
-                        try providers.saveAPI(address: address, key: key, models: models)
-                        dismiss()
-                    } catch { self.error = error.localizedDescription }
-                }.disabled(address.isBlank || models.isBlank || key.isBlank)
-            }
-        }
-        .confirmationDialog(localized("移除此服务商和本机密钥？"), isPresented: $remove, titleVisibility: .visible) {
-            Button(localized("移除"), role: .destructive) {
-                providers.removeAPI()
-                dismiss()
-            }
+    }
+
+    private var accountDetail: String {
+        if providers.browser != nil { return localized("请在浏览器中完成登录。") }
+        if !providers.connected { return localized("在浏览器中授权，使用你的 ChatGPT 额度。") }
+        if !providers.canInfer { return localized("尚未授权使用 ChatGPT 额度") }
+        return providers.catalog.count == 1
+            ? localized("已登录 · 1 个可用模型")
+            : String(format: localized("已登录 · %d 个可用模型"), providers.catalog.count)
+    }
+
+    @ViewBuilder private var accountActions: some View {
+        if providers.busy {
+            ProgressView()
+        } else {
+            HStack(spacing: 14) {
+                if !providers.canInfer {
+                    Button {
+                        providers.connect()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text(localized("使用 ChatGPT 登录"))
+                            Image(systemName: "arrow.up.right").font(.caption)
+                        }.frame(minHeight: 44).contentShape(.rect)
+                    }
+                } else {
+                    Button(localized("刷新模型"), systemImage: "arrow.clockwise") {
+                        Task { await providers.reloadCatalog() }
+                    }.frame(minHeight: 44)
+                }
+                if providers.connected || providers.registration.clientID != nil {
+                    Menu {
+                        if providers.connected {
+                            if providers.canInfer {
+                                Link(localized("管理用量"), destination: ServiceClient.usage)
+                            }
+                            Button(localized("退出登录"), role: .destructive) {
+                                Task { await providers.disconnect(forget: false) }
+                            }
+                        } else {
+                            Button(localized("忘记此账户"), role: .destructive) {
+                                Task { await providers.disconnect(forget: true) }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                    }.accessibilityLabel(localized("更多操作"))
+                }
+            }.buttonStyle(.plain)
         }
     }
 }
 
-private struct PrivacyView: View {
+private struct APIEditor: View {
+    let provider: Provider
+    @EnvironmentObject private var providers: MobileProviders
+    @State private var address = ""
+    @State private var key = ""
+    @State private var models = ""
+    @State private var error: String?
+    @State private var remove = false
+    @FocusState private var editing: Bool
+
+    private var connected: Bool { providers.api.connected(provider) }
+    private var invalid: Bool { key.isBlank || (provider == .compatible && (address.isBlank || models.isBlank)) }
+
     var body: some View {
-        List {
-            Section(localized("本机内容")) {
-                Text(localized("计划、起点、对话、记忆和笔记保存在应用内。可以单独移除计划，或在设置里清空内容。清空内容不会退出模型账户。"))
-            }
-            Section(localized("使用模型时")) {
-                Text(localized("经你同意，所选服务商会收到本次消息、当前计划及草案、计划记忆和最近 20 条对话。一次回答可能需要多次模型请求。仅保存在本机的笔记和其他计划不会随消息发出。"))
-                Text(localized("连接 ChatGPT 会请求账户授权并读取可用模型。服务商依据各自的隐私政策处理你的请求。退出登录会清除本机令牌，忘记账户会移除注册关联。"))
-                Link(
-                    localized("OpenAI 隐私政策"),
-                    destination: URL(string: "https://openai.com/policies/privacy-policy/")!)
-            }
-            Section {
-                NavigationLink(localized("开源许可")) {
-                    ScrollView {
-                        Text(notices).font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding()
-                    }.navigationTitle(localized("开源许可"))
+        VStack(alignment: .leading, spacing: 0) {
+            if provider == .compatible {
+                SettingRow(title: localized("服务地址"), detail: localized("填写兼容 OpenAI 的 API 基础地址。")) {
+                    TextField("https://example.com/v1", text: $address)
+                        .keyboardType(.URL).apiField(localized("服务地址"))
                 }
+                Divider()
+                SettingRow(title: localized("模型 ID"), detail: localized("多个模型 ID 用逗号分隔。")) {
+                    TextField("model-1, model-2", text: $models, axis: .vertical)
+                        .lineLimit(1...4).apiField(localized("模型 ID"))
+                }
+                Divider()
             }
-        }.navigationTitle(localized("数据与隐私"))
+            SettingRow(title: localized("API 密钥"), detail: localized("密钥仅保存在本机钥匙串中。")) {
+                SecureField(connected ? localized("输入新密钥") : localized("输入 API 密钥"), text: $key)
+                    .apiField(localized("API 密钥"))
+            }
+            if let error { Text(error).foregroundStyle(.red).font(.footnote).padding(.bottom, 10) }
+            HStack(spacing: 14) {
+                if connected {
+                    let count = providers.models.filter { $0.provider == provider.rawValue }.count
+                    HStack(spacing: 7) {
+                        Circle().fill(.green).frame(width: 7, height: 7)
+                        Text(count == 1 ? localized("1 个模型") : String(format: localized("%d 个模型"), count))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if connected {
+                    Button(localized("移除密钥"), role: .destructive) { remove = true }.frame(minHeight: 44)
+                }
+                Button(localized("保存"), action: save)
+                    .buttonStyle(.glass).controlSize(.large).disabled(invalid)
+                    .keyboardShortcut("s")
+            }.padding(.top, 12)
+        }
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .focused($editing)
+        .onAppear {
+            if provider == .compatible, let saved = providers.api.compatible {
+                address = saved.base.absoluteString
+                models = saved.modelIDs.joined(separator: ", ")
+            }
+        }
+        .confirmationDialog(localized("移除此服务商和本机密钥？"), isPresented: $remove, titleVisibility: .visible) {
+            Button(localized("移除"), role: .destructive) {
+                do {
+                    try providers.removeAPI(provider)
+                    address = ""
+                    models = ""
+                    key = ""
+                    error = nil
+                } catch { self.error = error.localizedDescription }
+            }
+        }
     }
 
-    private var notices: String {
-        guard let url = Bundle.main.url(forResource: "Notices", withExtension: "txt") else { return "" }
-        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    private func save() {
+        do {
+            try providers.saveAPI(provider, address: address, key: key, models: models)
+            key = ""
+            error = nil
+            editing = false
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+extension View {
+    fileprivate func apiField(_ label: String) -> some View {
+        accessibilityLabel(label).textFieldStyle(.plain)
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .frame(maxWidth: 320, minHeight: 44)
+            .overlay { RoundedRectangle(cornerRadius: 11).stroke(.quaternary).allowsHitTesting(false) }
     }
 }

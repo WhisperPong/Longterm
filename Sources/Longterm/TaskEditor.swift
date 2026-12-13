@@ -45,6 +45,19 @@ struct TaskEditor: View {
     private var selected: Plan? { plans.first { $0.id == task.planID } }
 
     var body: some View {
+        #if os(iOS)
+            ScrollView {
+                editor.frame(maxWidth: 430).frame(maxWidth: .infinity)
+            }
+            .frame(idealWidth: 400, idealHeight: 490)
+            .presentationDetents([.height(490), .large])
+            .presentationDragIndicator(.visible)
+        #else
+            editor.frame(width: 350)
+        #endif
+    }
+
+    private var editor: some View {
         VStack(alignment: .leading, spacing: 17) {
             Text(new ? localized("添加安排") : localized("编辑安排")).font(Typography.panelTitle)
             if new && plans.count > 1 {
@@ -62,15 +75,17 @@ struct TaskEditor: View {
             Divider()
             Toggle(localized("指定时间"), isOn: scheduled).toggleStyle(.switch)
             if task.startMinute != nil {
-                HStack {
+                #if os(iOS)
                     DatePicker(localized("开始"), selection: startTime, displayedComponents: [.hourAndMinute])
-                        .datePickerStyle(.stepperField)
-                    Spacer()
-                    Stepper(
-                        String(format: localized("%d 分钟"), task.duration),
-                        value: $task.duration, in: 5...1440, step: 5
-                    ).monospacedDigit()
-                }
+                    duration
+                #else
+                    HStack {
+                        DatePicker(localized("开始"), selection: startTime, displayedComponents: [.hourAndMinute])
+                            .datePickerStyle(.stepperField)
+                        Spacer()
+                        duration
+                    }
+                #endif
                 if task.endsAfterMidnight {
                     Text(localized("结束时间不能超过今天午夜。")).foregroundStyle(.red)
                 } else {
@@ -92,7 +107,14 @@ struct TaskEditor: View {
                 .disabled(task.endsAfterMidnight || selected == nil)
             }.buttonStyle(.glass).controlSize(.large)
         }
-        .font(Typography.interface).padding(22).frame(width: 350)
+        .font(Typography.interface).padding(22)
+    }
+
+    private var duration: some View {
+        Stepper(
+            String(format: localized("%d 分钟"), task.duration),
+            value: $task.duration, in: 5...1440, step: 5
+        ).monospacedDigit()
     }
 
     private var scheduled: Binding<Bool> {

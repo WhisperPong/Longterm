@@ -1,7 +1,32 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
-function request(model, { systemPrompt, messages, tools }, required) {
-    const responses = model.provider === "chatgpt";
+function responsesAPI(provider) {
+    return provider === "chatgpt" || provider === "openai";
+}
+
+function anthropicRequest(model, { systemPrompt, messages, tools }, required) {
+    return {
+        model: model.id, stream: true, system: systemPrompt, max_tokens: 16384,
+        tool_choice: { type: required ? "any" : "auto", disable_parallel_tool_use: true },
+        tools: tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })),
+        messages: messages.map(({ role, content, toolCallId }) => {
+            if (role === "toolResult") {
+                return { role: "user", content: [{ type: "tool_result", tool_use_id: toolCallId, content }] };
+            }
+            return {
+                role, content: content.map(part => part.type === "toolCall"
+                    ? { type: "tool_use", id: part.id, name: part.name, input: part.arguments }
+                    : { type: "text", text: part.text }),
+            };
+        }),
+    };
+}
+
+function request(model, context, required) {
+    if (model.provider === "anthropic") return anthropicRequest(model, context, required);
+    const { systemPrompt, messages, tools } = context;
+    const responses = responsesAPI(model.provider);
+    const namespaced = model.provider === "chatgpt";
     const functions = tools.map(({ name, description, parameters }) =>
         ({ name, description, parameters, strict: false }));
     const input = [];
@@ -20,22 +45,28 @@ function request(model, { systemPrompt, messages, tools }, required) {
         }
         const fn = { name: call.name, arguments: JSON.stringify(call.arguments) };
         if (responses) {
-            input.push({ type: "function_call", namespace: "longterm", call_id: call.id, ...fn });
+            if (call.reasoning) input.push(...call.reasoning);
+            input.push({ type: "function_call", namespace: namespaced ? "longterm" : undefined, call_id: call.id, ...fn });
         } else {
-            input.push({ role, content: text || null, tool_calls: [{ type: "function", id: call.id, function: fn }] });
+            const tool = { type: "function", id: call.id, function: fn, extra_content: call.extraContent };
+            input.push({ role, content: text || null, tool_calls: [tool] });
         }
     }
 
-    const common = { model: model.id, stream: true, tool_choice: required ? "required" : "auto", parallel_tool_calls: false };
+    const common = { model: model.id, stream: true, tool_choice: required ? "required" : "auto" };
     if (responses) {
+        const actions = functions.map(fn => ({ type: "function", ...fn }));
         return {
-            ...common, store: false, instructions: systemPrompt, input,
-            tools: [{
-                type: "namespace", name: "longterm", description: "Longterm plan tools",
-                tools: functions.map(fn => ({ type: "function", ...fn })),
-            }],
+            ...common, store: false, instructions: systemPrompt, input, parallel_tool_calls: false,
+            include: namespaced ? undefined : ["reasoning.encrypted_content"],
+            tools: namespaced ? [{
+                type: "namespace", name: "longterm", description: "Longterm plan tools", tools: actions,
+            }] : actions,
         };
     }
+    // DeepSeek only permits required tools outside thinking mode.
+    if (model.provider === "deepseek") common.thinking = { type: "disabled" };
+    else if (model.provider !== "google") common.parallel_tool_calls = false;
     return {
         ...common, messages: [{ role: "system", content: systemPrompt }, ...input],
         tools: functions.map(fn => ({ type: "function", function: fn })),
@@ -98,9 +129,11 @@ export function streamModel(model, context, required, send) {
                 const fn = functions[0];
                 if (fn) {
                     if (!call) startCall(fn.call_id, fn.name);
-                    if (fn.namespace !== "longterm" || fn.name !== call.name || fn.call_id !== call.id) {
+                    const namespace = model.provider === "chatgpt" ? "longterm" : undefined;
+                    if ((fn.namespace ?? undefined) !== namespace || fn.name !== call.name || fn.call_id !== call.id) {
                         throw Error("Mismatched tool");
                     }
+                    call.reasoning = output.filter(part => part.type === "reasoning" && part.encrypted_content);
                     args = fn.arguments;
                 } else if (!text) {
                     for (const part of output.flatMap(item => item.content ?? [])) {
@@ -116,14 +149,37 @@ export function streamModel(model, context, required, send) {
         }
     }
 
+    let stopReason;
+    function anthropic(event) {
+        const block = event.content_block;
+        const delta = event.delta;
+        switch (event.type) {
+            case "content_block_start":
+                if (block.type === "tool_use") startCall(block.id, block.name);
+                if (block.type === "text") appendText(block.text);
+                break;
+            case "content_block_delta":
+                if (delta.type === "text_delta") appendText(delta.text);
+                if (delta.type === "input_json_delta") appendArgs(delta.partial_json);
+                break;
+            case "message_delta": stopReason = delta.stop_reason; break;
+            case "message_stop":
+                if (stopReason !== (call ? "tool_use" : "end_turn")) throw Error("Incomplete");
+                finish();
+                break;
+            case "error": throw Error("Error");
+        }
+    }
+
     function chat(event) {
         if (event.error) throw Error("Error");
         const choice = event.choices?.[0];
         if (!choice) return;
         appendText(choice.delta?.content);
         for (const part of choice.delta?.tool_calls ?? []) {
-            if (part.index !== 0) throw Error("Unexpected tools");
+            if ((part.index ?? 0) !== 0) throw Error("Unexpected tools");
             if (part.function?.name) startCall(part.id, part.function.name);
+            if (call && part.extra_content) call.extraContent = part.extra_content;
             appendArgs(part.function?.arguments);
         }
         if (choice.finish_reason) {
@@ -133,7 +189,8 @@ export function streamModel(model, context, required, send) {
     }
     send(request(model, context, required), data => {
         const event = JSON.parse(data);
-        if (model.provider === "chatgpt") responses(event);
+        if (responsesAPI(model.provider)) responses(event);
+        else if (model.provider === "anthropic") anthropic(event);
         else chat(event);
     });
     return stream;

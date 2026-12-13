@@ -44,13 +44,7 @@ final class ChatStore: ObservableObject {
         set { library.current.draft = newValue }
     }
     var selectedModel: Model? {
-        let choice = current.model ?? library.lastModel
-        if let choice { return models.first { $0 == choice } }
-        guard current.title.isEmpty else { return nil }
-        if models.count == 1 || models.allSatisfy({ $0.provider == Provider.codex.rawValue }) {
-            return models.first
-        }
-        return nil
+        Model.selected(in: library, from: models, account: Provider.codex.rawValue)
     }
     var busy: Bool { phase != .offline && phase != .ready }
     var codexConnected: Bool { catalogIssue != nil || models.contains { $0.provider == Provider.codex.rawValue } }
@@ -163,8 +157,8 @@ final class ChatStore: ObservableObject {
     }
 
     func explainLesson() {
-        guard canExplainLesson, let position = plan.route?.position else { return }
-        submit(String(format: localized("请讲解「%@」，举个例子，再让我用自己的话解释。"), position), generate: false)
+        guard canExplainLesson, let request = plan.route?.explanationRequest else { return }
+        submit(request, generate: false)
     }
 
     func dismissProposal() {

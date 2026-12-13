@@ -25,7 +25,8 @@ struct PlanJournal: Codable {
 struct MobileWorkspace: Codable {
     private(set) var library = Library()
     private var journals: [UUID: PlanJournal] = [:]
-    private(set) var examples = Set<UUID>()
+    // Read only during migration from the first iOS build.
+    private var examples: Set<UUID>?
 
     var plan: Plan { library.plan }
     var session: PlanSession { library.current }
@@ -40,6 +41,10 @@ struct MobileWorkspace: Codable {
 
     mutating func startPlan() { library.startPlan() }
     mutating func resume(_ id: UUID) { library.resume(id) }
+
+    mutating func setSchedule(_ schedule: DailySchedule, for day: String) {
+        library.setSchedule(schedule, for: day)
+    }
 
     mutating func choose(_ model: Model) {
         library.lastModel = model
@@ -73,7 +78,7 @@ struct MobileWorkspace: Codable {
         if chat.title.isEmpty { chat.title = String(text.prefix(48)) }
         chat.draft = ""
         library.current = chat
-        let position = plan.route?.position
+        let position = turn.prompt.plan?.route.position
         journal.entries.append(ChatEntry(role: .user, text: text, position: position))
         journal.entries.append(
             ChatEntry(role: .assistant, text: reply.text, diagnostic: reply.diagnostic, position: position))
@@ -96,6 +101,13 @@ struct MobileWorkspace: Codable {
         library.current.proposal = proposal.trimmed()
     }
 
+    mutating func editPlan(_ proposal: Proposal) throws {
+        guard !plan.isDraft, session.proposal == nil, proposal.complete,
+            proposal.route.isCourse == plan.route?.isCourse
+        else { throw AppError(localized("请补全目标、下一步和各阶段的内容。")) }
+        library.confirm(proposal.trimmed(), acceptingSuggestion: false)
+    }
+
     mutating func move(to stage: Int, lesson: Int = 1) {
         var outline = plan.outline
         outline.route.move(to: stage, lesson: lesson)
@@ -112,7 +124,7 @@ struct MobileWorkspace: Codable {
         guard library.plans.contains(where: { $0.id == id }) else { return }
         let removingCurrent = plan.id == id
         journals[id] = nil
-        examples.remove(id)
+        library.clearSchedule(forPlan: id)
         library.plans.removeAll { $0.id == id }
         library.sessions.removeAll { $0.planID == id }
         if removingCurrent {
@@ -120,27 +132,31 @@ struct MobileWorkspace: Codable {
         }
     }
 
-    mutating func openExample(_ example: Proposal) {
-        if let known = library.active.first(where: {
-            examples.contains($0.id) && $0.route?.isCourse == example.route.isCourse
-        }) {
-            resume(known.id)
-            return
+    private mutating func retireExamples() {
+        guard let examples else { return }
+        self.examples = nil
+        for item in library.active where examples.contains(item.id) {
+            let journal = journals[item.id] ?? PlanJournal()
+            let untouched = library.sessions.filter { $0.planID == item.id }.allSatisfy {
+                $0.title.isEmpty && $0.draft.isEmpty && $0.proposal == nil && $0.brief == nil
+            }
+            if untouched, journal.entries.isEmpty, journal.memory.isEmpty,
+                item.route?.stage == 1, (item.route?.lesson ?? 1) == 1
+            {
+                removePlan(item.id)
+            }
         }
-        let plan = Plan(name: example.name, route: example.route)
-        library.plans.append(plan)
-        library.startSession(in: plan.id)
-        examples.insert(plan.id)
     }
 
     static func load(_ url: URL) throws -> Self {
         guard FileManager.default.fileExists(atPath: url.path) else { return Self() }
-        let workspace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+        var workspace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         guard workspace.library.sessions.contains(where: { $0.id == workspace.library.selection }),
             workspace.library.sessions.allSatisfy({ chat in
                 workspace.library.plans.contains { $0.id == chat.planID }
             })
         else { throw CocoaError(.fileReadCorruptFile) }
+        workspace.retireExamples()
         return workspace
     }
 

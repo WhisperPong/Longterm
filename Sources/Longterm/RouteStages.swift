@@ -43,7 +43,7 @@ struct RouteStages: View {
             if editing {
                 Button(route.isCourse ? localized("添加章") : localized("添加阶段"), systemImage: "plus") {
                     route.stages.append(PlanStage(title: "", lessons: route.isCourse ? [Lesson()] : []))
-                }.buttonStyle(.link).padding(.vertical, 8)
+                }.planActionStyle().padding(.vertical, 8)
             }
         }
     }
@@ -136,7 +136,7 @@ private struct StageDisclosure: View {
         PlanField(localized("如何检验"), text: $stage.checkpoint)
         PlanField(localized("建议节奏"), text: $stage.pace)
         Button(localized("移除阶段"), role: .destructive, action: remove)
-            .buttonStyle(.link).font(Typography.caption)
+            .planActionStyle().font(Typography.caption)
     }
 }
 
@@ -161,6 +161,49 @@ struct PlanField: View {
             TextField(title, text: $text, axis: .vertical)
                 .accessibilityLabel(title).lineLimit(1...8)
                 .textFieldStyle(.plain).padding(9).settingsGroup()
+        }
+    }
+}
+
+extension View {
+    func planActionStyle() -> some View {
+        #if os(iOS)
+            buttonStyle(.borderless).frame(minHeight: 44)
+        #else
+            buttonStyle(.link)
+        #endif
+    }
+}
+
+struct RoutePositionPickers: View {
+    @Binding var route: Route
+
+    var body: some View {
+        if !route.stages.isEmpty {
+            Picker(
+                route.isCourse ? localized("当前章") : localized("当前阶段"),
+                selection: Binding(
+                    get: { route.stage }, set: { route.move(to: $0) }
+                )
+            ) {
+                ForEach(Array(route.stages.enumerated()), id: \.offset) { index, stage in
+                    Text("\(index + 1). \(stage.title)").tag(index + 1)
+                }
+            }
+            if let lesson = route.lesson, route.currentLesson != nil {
+                let chapter = route.stage
+                let lessons = route.stages[chapter - 1].lessons
+                Picker(
+                    localized("当前节"),
+                    selection: Binding(
+                        get: { lesson }, set: { route.move(to: chapter, lesson: $0) }
+                    )
+                ) {
+                    ForEach(lessons.indices, id: \.self) { index in
+                        Text("\(chapter).\(index + 1)  \(lessons[index].title)").tag(index + 1)
+                    }
+                }
+            }
         }
     }
 }

@@ -79,6 +79,11 @@ struct DailySchedule: Codable, Equatable {
         if task.id == task.planID { skippedPlans.insert(task.planID) }
     }
 
+    mutating func removePlan(_ id: UUID) {
+        tasks.removeAll { $0.planID == id }
+        skippedPlans.remove(id)
+    }
+
     mutating func move(_ id: UUID, to target: UUID) {
         var rows = ordered
         guard id != target, let from = rows.firstIndex(where: { $0.id == id }),

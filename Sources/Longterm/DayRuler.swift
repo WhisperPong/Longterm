@@ -16,21 +16,23 @@ struct DayRuler: View {
         let flexible = schedule.tasks.filter { $0.startMinute == nil }.count
         let duration = schedule.tasks.reduce(0) { $0 + ($1.interval?.count ?? 0) }
         VStack(spacing: 20) {
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "clock").foregroundStyle(.secondary)
-                if duration == 0 {
-                    Text(localized("点按时间轴安排时间"))
-                } else {
-                    Text(String(format: localized("已安排 %d 分钟"), duration)).monospacedDigit()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        summary(duration, flexible: flexible, inline: true)
+                    }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) {
+                        summary(duration, flexible: flexible)
+                    }
                 }
-                if flexible > 0 {
-                    Text("·").foregroundStyle(.tertiary)
-                    Text(String(format: localized("%d 项时间待定"), flexible)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Circle().fill(.orange).frame(width: 7, height: 7)
+                Spacer(minLength: 0)
                 Text(DailyTask.clock(now)).monospacedDigit()
+                    .padding(.leading, 13)
+                    .overlay(alignment: .leading) { Circle().fill(.orange).frame(width: 7, height: 7) }
+                    .fixedSize()
             }
+            .font(Typography.interface)
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let height = proxy.size.height - 28
@@ -70,6 +72,21 @@ struct DayRuler: View {
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.07)) }
     }
 
+    @ViewBuilder
+    private func summary(_ duration: Int, flexible: Int, inline: Bool = false) -> some View {
+        if plans.isEmpty {
+            Text(localized("今天还没有安排")).foregroundStyle(.secondary)
+        } else if duration == 0 {
+            Text(localized("点按时间轴安排时间"))
+        } else {
+            Text(String(format: localized("已安排 %d 分钟"), duration)).monospacedDigit()
+        }
+        if flexible > 0 {
+            if inline { Text("·").foregroundStyle(.tertiary) }
+            Text(String(format: localized("%d 项时间待定"), flexible)).foregroundStyle(.secondary)
+        }
+    }
+
     private func ticks(width: CGFloat, height: CGFloat) -> some View {
         let stride = width > 530 ? 3 : 6
         return ZStack(alignment: .topLeading) {
@@ -93,6 +110,7 @@ struct DayRuler: View {
             let quarter = Int((point.x / width * 96).rounded())
             place(min(94, max(0, quarter)) * 15)
         }
-        .help(localized("点按时间轴安排时间"))
+        .allowsHitTesting(!plans.isEmpty)
+        .help(plans.isEmpty ? "" : localized("点按时间轴安排时间"))
     }
 }

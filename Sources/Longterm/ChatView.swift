@@ -12,8 +12,11 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 12) {
             if !store.plan.isDraft && (!store.messages.isEmpty || store.plan.route?.isCourse == true) {
-                PlanPosition(store: store)
-                    .frame(maxWidth: Self.readingWidth).padding(.horizontal, 32).padding(.top, 16)
+                PlanPosition(
+                    plan: store.plan, busy: store.busy, canExplainLesson: store.canExplainLesson,
+                    explainLesson: store.explainLesson, moveTo: store.moveTo
+                )
+                .frame(maxWidth: Self.readingWidth).padding(.horizontal, 32).padding(.top, 16)
             }
             if store.messages.isEmpty {
                 welcome.frame(maxWidth: .infinity, maxHeight: .infinity)
