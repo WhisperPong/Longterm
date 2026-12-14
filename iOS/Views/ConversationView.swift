@@ -70,22 +70,9 @@ struct ConversationView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     ForEach(entries) { entry in EntryView(entry: entry) }
-                    if store.replying == session.id, let outgoing = store.outgoing {
-                        UserMessage(text: outgoing)
-                        if !store.reply.isEmpty {
-                            MarkdownReply(text: store.reply)
-                        } else {
-                            HStack(spacing: 10) {
-                                ProgressView().controlSize(.small)
-                                Text(store.preview.isEmpty ? localized("正在思考…") : localized("正在编排章节与例子…"))
-                            }.font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        if !store.preview.isEmpty {
-                            ForEach(Array(store.preview.enumerated()), id: \.offset) { index, stage in
-                                Label("\(index + 1)  \(stage.title)", systemImage: "text.alignleft")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
+                    if let reply = store.liveReply {
+                        UserMessage(text: reply.question.text)
+                        LiveReplyView(reply: reply)
                     } else if session.proposal != nil {
                         Button(localized("查看草案"), systemImage: "doc.text.magnifyingglass") {
                             store.showDetails = true
@@ -101,16 +88,9 @@ struct ConversationView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY < 100
-            } action: { _, atBottom in
-                follow = atBottom
-            }
-            .onChange(of: store.reply) {
-                if follow { reader.scrollTo("bottom", anchor: .bottom) }
-            }
-            .onChange(of: store.outgoing) {
-                if store.outgoing != nil || follow { reader.scrollTo("bottom", anchor: .bottom) }
+            .followTranscript(using: reader, end: "bottom", threshold: 100, following: $follow)
+            .onChange(of: store.liveReply?.question.id) {
+                if store.liveReply != nil || follow { reader.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: entries.last?.id) { reader.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: store.plan.route?.position) { reader.scrollTo("bottom", anchor: .bottom) }

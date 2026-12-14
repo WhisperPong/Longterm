@@ -32,6 +32,7 @@ struct CoreTests {
         try await interview(kind: .course, provider: "openai", reachLimit: true)
     }
 
+    @AgentActor
     static func interview(
         kind: PlanKind, provider: String, stopReason: String? = nil, reachLimit: Bool = false
     ) async throws {
@@ -160,7 +161,7 @@ struct CoreTests {
             brief["baseline"] = "暂从基础开始，未核实"
             finalFeedback = "我们从一个简单的例子开始。"
         } else {
-            @MainActor
+            @AgentActor
             func followUp(
                 _ text: String, feedback: String, next: String, evidence: String? = nil, mustProbe: Bool = false
             ) async throws {

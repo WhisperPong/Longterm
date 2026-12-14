@@ -201,13 +201,13 @@ final class ModelProviders: ObservableObject {
         let accessToken = model.service == .codex ? try await accessToken() : nil
         return { body, receive in
             try Task.checkCancellation()
-            guard self.canSend(model, in: plan) else { throw CancellationError() }
-            let request: URLRequest
-            if let accessToken {
-                request = ServiceClient.request(
-                    url: ServiceClient.api.appending(path: "responses"), token: accessToken, body: body)
-            } else {
-                request = try self.api.request(for: model, body: body)
+            let request = try await MainActor.run {
+                guard self.canSend(model, in: plan) else { throw CancellationError() }
+                if let accessToken {
+                    return ServiceClient.request(
+                        url: ServiceClient.api.appending(path: "responses"), token: accessToken, body: body)
+                }
+                return try self.api.request(for: model, body: body)
             }
             try await ServiceClient.stream(request, receive: receive)
         }

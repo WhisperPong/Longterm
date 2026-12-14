@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Foundation keeps the inline attributes and supplies the block hierarchy, including nested lists.
-struct MarkdownBlock: Identifiable {
+struct MarkdownBlock: Identifiable, Equatable {
     enum Kind: Equatable {
         case paragraph
         case heading(Int)
@@ -18,22 +18,43 @@ struct MarkdownBlock: Identifiable {
     var rows: [[AttributedString]] = []
     var columns: [TextAlignment] = []
 
-    static func parse(_ source: String) -> [Self] {
+    var characterCount: Int {
+        if kind == .table {
+            return rows.joined().reduce(0) { $0 + $1.characters.count }
+        }
+        return text.characters.count
+    }
+
+    static func parse(
+        _ source: String, startingAt base: Int = 0, onBlockStart: ((Int, String.Index) -> Void)? = nil
+    ) -> [Self] {
         let math = source.contains(#"\["#) || source.contains("$$") || source.contains(#"\("#)
-        let options = AttributedString.MarkdownParsingOptions(appliesSourcePositionAttributes: math)
+        let options = AttributedString.MarkdownParsingOptions(
+            appliesSourcePositionAttributes: math || onBlockStart != nil)
         guard let document = try? AttributedString(markdown: source, options: options) else {
-            return [Self(id: 0, text: AttributedString(source))]
+            return [Self(id: base, text: AttributedString(source))]
         }
         var blocks = [Self]()
         var previousItem: Int?
+        var previousRoot: Int?
+        var currentTable: Int?
         for (intent, range) in document.runs[\.presentationIntent] {
             guard let path = intent?.components, let leaf = path.first else { continue }
             var text = AttributedString(document[range])
+            if let onBlockStart, let root = path.last, root.identity != previousRoot {
+                previousRoot = root.identity
+                if !blocks.isEmpty, let position = text.runs.first?.markdownSourcePosition,
+                    let range = Range(position, in: source)
+                {
+                    onBlockStart(blocks.count, range.lowerBound)
+                }
+            }
             text.presentationIntent = nil
             if case .tableCell(let column) = leaf.kind,
                 let table = path.first(where: { if case .table = $0.kind { true } else { false } })
             {
-                if blocks.last?.id != table.identity {
+                if currentTable != table.identity {
+                    currentTable = table.identity
                     guard case .table(let columns) = table.kind else { continue }
                     let alignment = columns.map { column -> TextAlignment in
                         switch column.alignment {
@@ -42,7 +63,7 @@ struct MarkdownBlock: Identifiable {
                         default: .leading
                         }
                     }
-                    blocks.append(Self(id: table.identity, kind: .table, text: "", columns: alignment))
+                    blocks.append(Self(id: base + blocks.count, kind: .table, text: "", columns: alignment))
                 }
                 let index = blocks.count - 1
                 let row =
@@ -53,11 +74,12 @@ struct MarkdownBlock: Identifiable {
                 while blocks[index].rows.count <= row {
                     blocks[index].rows.append(Array(repeating: "", count: blocks[index].columns.count))
                 }
+                text.markdownSourcePosition = nil
                 blocks[index].rows[row][column] = text
                 continue
             }
 
-            var block = Self(id: leaf.identity, text: text)
+            var block = Self(id: base + blocks.count, text: text)
             var listItem: (id: Int, ordinal: Int)?
             for component in path {
                 switch component.kind {
@@ -84,9 +106,10 @@ struct MarkdownBlock: Identifiable {
                     block.text = Formula.inline(text, in: source)
                 }
             }
+            block.text.markdownSourcePosition = nil
             blocks.append(block)
         }
-        return blocks.isEmpty ? [Self(id: 0, text: AttributedString(source))] : blocks
+        return blocks.isEmpty ? [Self(id: base, text: AttributedString(source))] : blocks
     }
 }
 
@@ -113,6 +136,15 @@ extension AttributedString {
 
 struct MarkdownReply: View {
     let text: String
+
+    var body: some View {
+        ReplyBlocks(blocks: MarkdownBlock.parse(text))
+    }
+}
+
+struct ReplyBlocks: View {
+    let blocks: [MarkdownBlock]
+    var reveals = [Int: TextReveal]()
     #if os(iOS)
         @ScaledMetric private var bodySize: CGFloat = 17
     #else
@@ -120,25 +152,11 @@ struct MarkdownReply: View {
     #endif
 
     var body: some View {
-        let blocks = MarkdownBlock.parse(text)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    if block.indent > 0 {
-                        Text(block.marker ?? "")
-                            .font(block.marker == "•" ? Typography.caption : Typography.message.monospacedDigit())
-                            .foregroundStyle(Color.primary.opacity(0.72))
-                            .fixedSize().frame(minWidth: 16, alignment: .trailing)
-                    }
-                    content(block)
-                }
-                .padding(.leading, CGFloat(max(0, block.indent - 1)) * 25)
-                .padding(.leading, block.quoted ? 15 : 0)
-                .padding(.vertical, block.quoted ? 6 : 0)
-                .overlay(alignment: .leading) {
-                    if block.quoted { Capsule().fill(.primary.opacity(0.17)).frame(width: 2) }
-                }
-                .padding(.top, index == 0 ? 0 : spacing(before: block, after: blocks[index - 1]))
+                ReplyBlockRow(block: block, bodySize: bodySize, reveal: reveals[block.id])
+                    .equatable()
+                    .padding(.top, index == 0 ? 0 : spacing(before: block, after: blocks[index - 1]))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,11 +172,36 @@ struct MarkdownReply: View {
         if block.indent > 0 { return 13 }
         return 16
     }
+}
 
-    @ViewBuilder private func content(_ block: MarkdownBlock) -> some View {
+private struct ReplyBlockRow: View, Equatable {
+    let block: MarkdownBlock
+    let bodySize: CGFloat
+    let reveal: TextReveal?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            if block.indent > 0 {
+                Text(block.marker ?? "")
+                    .font(block.marker == "•" ? Typography.caption : Typography.message.monospacedDigit())
+                    .foregroundStyle(Color.primary.opacity(0.72))
+                    .fixedSize().frame(minWidth: 16, alignment: .trailing)
+            }
+            content
+        }
+        .padding(.leading, CGFloat(max(0, block.indent - 1)) * 25)
+        .padding(.leading, block.quoted ? 15 : 0)
+        .padding(.vertical, block.quoted ? 6 : 0)
+        .overlay(alignment: .leading) {
+            if block.quoted { Capsule().fill(.primary.opacity(0.17)).frame(width: 2) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         switch block.kind {
         case .paragraph:
             Text(block.text.replyStyle(size: bodySize))
+                .streamingText(reveal)
                 .messageTypography()
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Color.primary.opacity(block.quoted ? 0.76 : 0.92))
@@ -172,15 +215,16 @@ struct MarkdownReply: View {
                 }
             let scaled = size * bodySize / Typography.messageSize
             Text(block.text.replyStyle(size: scaled))
+                .streamingText(reveal)
                 .font(.system(size: scaled, weight: .regular))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .rule:
             Divider()
         case .code(let language):
-            CodeSnippet(language: language, source: String(block.text.characters))
+            CodeSnippet(language: language, source: String(block.text.characters), reveal: reveal)
         case .table:
-            ReplyTable(block: block)
+            ReplyTable(block: block, reveal: reveal)
         case .formula:
             FormulaView(source: String(block.text.characters))
         }
@@ -189,8 +233,10 @@ struct MarkdownReply: View {
 
 private struct ReplyTable: View {
     let block: MarkdownBlock
+    let reveal: TextReveal?
 
     var body: some View {
+        let cells = reveal?.cells(in: block.rows)
         ScrollView(.horizontal) {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 ForEach(block.rows.indices, id: \.self) { row in
@@ -203,6 +249,7 @@ private struct ReplyTable: View {
                                 let size: CGFloat = row == 0 ? 12 : 12.5
                             #endif
                             Text(block.rows[row][column].replyStyle(size: size))
+                                .streamingText(cells?[row][column])
                                 .font(.system(size: size, weight: row == 0 ? .regular : .light).monospacedDigit())
                                 .foregroundStyle(Color.primary.opacity(row == 0 ? 0.76 : 0.92))
                                 .multilineTextAlignment(alignment)

@@ -78,12 +78,9 @@ struct ChatView: View {
                     let messages = store.messages
                     let latest = messages.last?.id
                     ForEach(messages) { message in
-                        MessageRow(
-                            message: message, latest: message.id == latest,
-                            streaming: message.id == latest && store.replying == store.current.id
-                        )
-                        .equatable()
+                        MessageRow(message: message, latest: message.id == latest).equatable()
                     }
+                    if let reply = store.liveReply { LiveReplyView(reply: reply) }
                     if let brief = store.current.brief, store.current.proposal == nil, !brief.ready,
                         !store.busy && !brief.choices.isEmpty && store.draft.isEmpty
                     {
@@ -99,18 +96,7 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .onScrollGeometryChange(for: TranscriptLayout.self) { geometry in
-                TranscriptLayout(
-                    content: geometry.contentSize, viewport: geometry.containerSize,
-                    atEnd: geometry.contentSize.height - geometry.visibleRect.maxY < 48)
-            } action: { old, new in
-                // Reflow from opening the inspector or streaming a block isn't a user scroll.
-                if nearBottom && (old.content != new.content || old.viewport != new.viewport) {
-                    scroll.scrollTo("end", anchor: .bottom)
-                } else {
-                    nearBottom = new.atEnd
-                }
-            }
+            .followTranscript(using: scroll, end: "end", threshold: 48, following: $nearBottom)
             .onChange(of: store.messages.last?.id, initial: true) {
                 nearBottom = true
                 scroll.scrollTo("end", anchor: .bottom)
@@ -215,12 +201,6 @@ struct ChatView: View {
     }
 }
 
-private struct TranscriptLayout: Equatable {
-    let content: CGSize
-    let viewport: CGSize
-    let atEnd: Bool
-}
-
 private struct SendButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
@@ -237,11 +217,10 @@ private struct SendButtonStyle: ButtonStyle {
 private struct MessageRow: View, Equatable {
     let message: ChatEntry
     let latest: Bool
-    let streaming: Bool
     @ViewState private var hovered = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.message == rhs.message && lhs.latest == rhs.latest && lhs.streaming == rhs.streaming
+        lhs.message == rhs.message && lhs.latest == rhs.latest
     }
 
     var body: some View {
@@ -261,14 +240,10 @@ private struct MessageRow: View, Equatable {
             VStack(alignment: .leading, spacing: 8) {
                 if !message.text.isEmpty {
                     MarkdownReply(text: message.text)
-                    if !streaming {
-                        CopyButton(text: message.text, label: localized("复制回复"))
-                            .font(Typography.caption).foregroundStyle(.secondary)
-                            .padding(.leading, -5).opacity(latest || hovered ? 1 : 0)
-                            .padding(.bottom, latest ? 0 : -14)
-                    }
-                } else if streaming {
-                    ProgressView().controlSize(.small)
+                    CopyButton(text: message.text, label: localized("复制回复"))
+                        .font(Typography.caption).foregroundStyle(.secondary)
+                        .padding(.leading, -5).opacity(latest || hovered ? 1 : 0)
+                        .padding(.bottom, latest ? 0 : -14)
                 }
             }
             .onHover { hovered = $0 }

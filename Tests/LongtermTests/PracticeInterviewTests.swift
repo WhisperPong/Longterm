@@ -3,7 +3,7 @@ import Testing
 
 @testable import Longterm
 
-@MainActor
+@AgentActor
 struct PracticeInterviewTests {
     private typealias Object = [String: Any]
     private let model = Model(provider: "openai", id: "offline")

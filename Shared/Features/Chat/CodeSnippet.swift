@@ -9,6 +9,7 @@ import SwiftUI
 struct CodeSnippet: View {
     let language: String
     let source: String
+    var reveal: TextReveal?
     @ViewState private var wrap = true
 
     private var title: String {
@@ -42,6 +43,7 @@ struct CodeSnippet: View {
             .padding(.leading, 13).padding(.trailing, 7).padding(.vertical, 5)
             .background(.primary.opacity(0.025))
             let code = Text(CodeHighlight.render(source, language: language))
+                .streamingText(reveal)
                 .font(Typography.code)
                 .foregroundStyle(Color.primary.opacity(0.9)).textSelection(.enabled)
             if wrap {

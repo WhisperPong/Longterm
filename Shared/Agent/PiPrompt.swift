@@ -10,7 +10,7 @@ struct PiPrompt: Encodable {
     let generate: Bool
 }
 
-struct StagePreview: Decodable {
+struct StagePreview: Decodable, Equatable {
     let title: String
     let lessons: [String]
 }

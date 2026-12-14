@@ -3,7 +3,7 @@ import Testing
 
 @testable import Longterm
 
-@MainActor
+@AgentActor
 struct ContextTests {
     typealias Object = [String: Any]
     private let model = Model(provider: "chatgpt", id: "mock", contextWindow: 16_384)

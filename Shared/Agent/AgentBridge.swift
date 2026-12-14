@@ -27,10 +27,16 @@ private struct AgentEvent: Decodable {
     let error: String?
 }
 
-@MainActor
+// Keep JavaScriptCore and the ordered SSE callbacks on the same executor, off the UI thread.
+@globalActor
+actor AgentActor {
+    static let shared = AgentActor()
+}
+
+@AgentActor
 final class AgentBridge {
     typealias Transport =
-        @MainActor (_ body: Data, _ receive: @MainActor (String) throws -> Bool) async throws -> Void
+        @AgentActor (_ body: Data, _ receive: @AgentActor (String) throws -> Bool) async throws -> Void
     private let context: JSContext
     private let failure = AppError(localized("模型回复不完整，请重试。"))
 
@@ -59,7 +65,7 @@ final class AgentBridge {
     }
 
     func run(
-        _ turn: AgentTurn, transport: Transport, update: @escaping (String, [StagePreview]) -> Void
+        _ turn: AgentTurn, transport: Transport, update: @escaping @AgentActor (String, [StagePreview]) -> Void
     ) async throws -> AgentReply {
         var reply = AgentReply()
         var feedback = ""
@@ -67,6 +73,14 @@ final class AgentBridge {
         var request: String?
         var done = false
         var summarizing = false
+        var refresh: Task<Void, Never>?
+        var changed = false
+        defer { refresh?.cancel() }
+
+        func publish() {
+            changed = false
+            update(reply.text, preview)
+        }
 
         func process(_ messages: [AgentEvent]) throws {
             for event in messages {
@@ -80,8 +94,14 @@ final class AgentBridge {
                     request = body
                     summarizing = event.summarizing == true
                 }
-                if let delta = event.delta { reply.text += delta }
-                if let stages = event.stages { preview = stages }
+                if let delta = event.delta {
+                    reply.text += delta
+                    changed = true
+                }
+                if let stages = event.stages {
+                    preview = stages
+                    changed = true
+                }
                 if let brief = event.brief {
                     reply.brief = brief
                     reply.diagnostic = event.diagnostic
@@ -94,7 +114,21 @@ final class AgentBridge {
                 }
                 if event.done == true { done = true }
             }
-            if !messages.isEmpty { update(reply.text, preview) }
+            guard changed else { return }
+            if done {
+                publish()
+            } else if refresh == nil {
+                // Show the first fragment now. Each tick takes the latest complete snapshot.
+                publish()
+                refresh = Task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(50))
+                        guard !Task.isCancelled, changed else { break }
+                        publish()
+                    }
+                    refresh = nil
+                }
+            }
         }
 
         let input = String(decoding: try JSONEncoder().encode(turn), as: UTF8.self)

@@ -24,10 +24,7 @@ final class ChatStore: ObservableObject {
     private var scheduledSync: Task<Void, Never>?
     private var syncPending = false
     private var localEditors = 0
-    @Published private(set) var replying: UUID?
-    @Published private(set) var outgoing: String?
-    @Published private(set) var reply = ""
-    @Published private(set) var preview: [StagePreview] = []
+    @Published private var activeReply: LiveReply?
     @Published var pending: PendingSend?
     @Published var error: String?
     @Published var showDetails = false
@@ -38,8 +35,6 @@ final class ChatStore: ObservableObject {
     private var autosave: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var providerChanges: AnyCancellable?
-    private var requestID = UUID()
-    private var replyID = UUID()
 
     init(url: URL = URL.applicationSupportDirectory.appending(path: "Longterm/workspace.json")) {
         self.url = url
@@ -53,14 +48,16 @@ final class ChatStore: ObservableObject {
     var library: Library { workspace.library }
     var plan: Plan { workspace.plan }
     var current: PlanSession { workspace.session }
-    var busy: Bool { replying != nil }
+    var replying: UUID? { activeReply?.session }
+    var liveReply: LiveReply? { replying == current.id ? activeReply : nil }
+    var busy: Bool { activeReply != nil }
     var selectedModel: Model? { providers.selected(in: library) }
     var canSend: Bool { canSave && !busy && !providers.busy && selectedModel != nil && !draft.isBlank }
     var generatingPlan: Bool {
         guard let replying else { return false }
         return library.sessions.first { $0.id == replying }?.readyToDraft == true
     }
-    var liveStages: [StagePreview] { replying == current.id ? preview : [] }
+    var liveStages: [StagePreview] { liveReply?.stages ?? [] }
     var canContinueInterview: Bool {
         !busy && !providers.busy && plan.isDraft && current.proposal == nil && selectedModel != nil
             && draft.isBlank
@@ -85,10 +82,7 @@ final class ChatStore: ObservableObject {
 
     var messages: [ChatEntry] {
         var entries = workspace.entries
-        if replying == current.id, let outgoing {
-            entries.append(ChatEntry(id: requestID, role: .user, text: outgoing))
-            entries.append(ChatEntry(id: replyID, role: .assistant, text: reply))
-        }
+        if let liveReply { entries.append(liveReply.question) }
         return entries
     }
 
@@ -207,20 +201,15 @@ final class ChatStore: ObservableObject {
             automaticSummaries: !UserDefaults.standard.bool(forKey: "disableSummaries"))
         let planID = plan.id
         error = nil
-        requestID = UUID()
-        replyID = UUID()
-        outgoing = item.text
-        replying = item.session
+        let live = LiveReply(session: item.session, text: item.text)
+        activeReply = live
         save()
         sending = Task {
             defer { if !Task.isCancelled { clearLiveReply() } }
             do {
                 let transport = try await providers.transport(for: item.model, in: planID)
                 try Task.checkCancellation()
-                let answer = try await AgentBridge().run(turn, transport: transport) { text, stages in
-                    self.reply = text
-                    self.preview = stages
-                }
+                let answer = try await live.run(turn, transport: transport)
                 try Task.checkCancellation()
                 if update({ try $0.record(answer, for: turn) }),
                     answer.proposal != nil && current.id == item.session
@@ -240,10 +229,7 @@ final class ChatStore: ObservableObject {
 
     private func clearLiveReply() {
         sending = nil
-        replying = nil
-        outgoing = nil
-        reply = ""
-        preview = []
+        activeReply = nil
         if syncPending { scheduleSync() }
     }
 }

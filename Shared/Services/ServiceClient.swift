@@ -157,8 +157,8 @@ enum ServiceClient {
         return try JSONDecoder().decode(ModelCatalog.self, from: data).visible
     }
 
-    @MainActor
-    static func stream(_ request: URLRequest, receive: @MainActor (String) throws -> Bool) async throws {
+    @AgentActor
+    static func stream(_ request: URLRequest, receive: @AgentActor (String) throws -> Bool) async throws {
         let (bytes, response) = try await streamingSession.bytes(for: request)
         try check(response)
         var count = 0

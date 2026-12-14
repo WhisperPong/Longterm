@@ -156,7 +156,7 @@ extension CoreTests {
         try expect(TestPlans.practice.route.explanationRequest == nil, "Practice used course prompt")
     }
 
-    @Test static func streamValidation() async throws {
+    @Test @AgentActor static func streamValidation() async throws {
         var workspace = Workspace()
         try workspace.addTestPlan(TestPlans.course)
         let model = Model(provider: "chatgpt", id: "test")
