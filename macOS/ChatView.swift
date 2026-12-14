@@ -16,7 +16,7 @@ struct ChatView: View {
                 PlanPosition(
                     plan: store.plan, busy: store.busy || store.current.proposal != nil,
                     canExplainLesson: store.canExplainLesson,
-                    explainLesson: store.explainLesson, moveTo: store.moveTo
+                    explainLesson: store.explainLesson, startActivity: store.startActivity, moveTo: store.moveTo
                 )
                 .frame(maxWidth: Self.readingWidth).padding(.horizontal, 32).padding(.top, 16)
             }

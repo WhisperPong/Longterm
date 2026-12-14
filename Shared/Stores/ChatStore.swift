@@ -129,6 +129,12 @@ final class ChatStore: ObservableObject {
     func select(_ id: UUID) { update { $0.library.select(id) } }
     func startPlan() { update { $0.startPlan() } }
     func resume(_ id: UUID) { update { $0.resume(id) } }
+    func removePlan(_ id: UUID) -> Bool {
+        guard library.plans.contains(where: { $0.id == id }), update({ $0.removePlan(id) }) else { return false }
+        providers.revokePermissions(for: id)
+        return true
+    }
+
     func shouldAskAboutHistory(_ model: Model) -> Bool {
         current.model?.provider != model.provider && workspace.entries.contains { $0.role != .note }
     }
@@ -156,6 +162,23 @@ final class ChatStore: ObservableObject {
     func explainLesson() {
         guard canExplainLesson, let question = plan.route?.explanationRequest else { return }
         request(question)
+    }
+
+    func startActivity(_ activity: StudyActivity) {
+        guard canExplainLesson, let route = plan.route else { return }
+        request(activity.request(in: route))
+    }
+
+    var levelAction: ((Int) -> Void)? {
+        guard canExplainLesson else { return nil }
+        return { [weak self] level in self?.expandLevel(level) }
+    }
+
+    private func expandLevel(_ level: Int) {
+        guard canExplainLesson, let route = plan.route, let levels = route.levels,
+            level > 0, level <= levels.count, !route.stages.contains(where: { $0.level == level })
+        else { return }
+        request(String(format: localized("请结合我的进度和还没弄懂的地方，展开第 %d 级，生成本级课程草案。"), level))
     }
 
     func send() { request(draft) }

@@ -14,8 +14,18 @@ struct PlanBrief: Codable, Equatable {
     var kind: PlanKind?
 
     var ready: Bool {
-        kind != nil && question.isBlank && [goal, baseline, evidence, constraints].allSatisfy { !$0.isBlank }
+        kind != nil && question.isBlank && !goal.isBlank && !baseline.isBlank && !evidence.isBlank
+            && (kind == .practice || !constraints.isBlank)
     }
+}
+
+// The roadmap covers the whole goal. Only expanded levels have chapters, materials and a final task.
+struct CourseLevel: Codable, Equatable {
+    var title: String
+    var scope: String
+    var criterion: String
+    var assessment: String?
+    var resources: [String]?
 }
 
 struct Lesson: Codable, Equatable {
@@ -24,8 +34,11 @@ struct Lesson: Codable, Equatable {
     var example = ""
     var check = ""
     var id: UUID?
+    var exercise: String?
+    var minutes: Int?
 
     var complete: Bool { [title, objective, example, check].allSatisfy { !$0.isBlank } }
+    var hasPractice: Bool { exercise?.isBlank == false && (1...10080).contains(minutes ?? 0) }
 }
 
 struct PlanStage: Codable, Equatable {
@@ -36,6 +49,7 @@ struct PlanStage: Codable, Equatable {
     var pace = ""
     var lessons: [Lesson] = []
     var id: UUID?
+    var level: Int?
 }
 
 extension PlanStage {
@@ -48,7 +62,8 @@ extension PlanStage {
             checkpoint: fields.decodeIfPresent(String.self, forKey: .checkpoint) ?? "",
             pace: fields.decode(String.self, forKey: .pace),
             lessons: fields.decodeIfPresent([Lesson].self, forKey: .lessons) ?? [],
-            id: fields.decodeIfPresent(UUID.self, forKey: .id))
+            id: fields.decodeIfPresent(UUID.self, forKey: .id),
+            level: fields.decodeIfPresent(Int.self, forKey: .level))
     }
 }
 
@@ -59,8 +74,43 @@ struct Route: Codable, Equatable {
     var next = ""
     var brief: PlanBrief?
     var lesson: Int?
+    var levels: [CourseLevel]?
+    var placement: String?
 
     var isCourse: Bool { lesson != nil }
+    var currentLevel: Int? { currentStage?.level }
+
+    func minutes(forLevel level: Int) -> Int? {
+        let lessons = stages.filter { $0.level == level }.flatMap(\.lessons)
+        guard !lessons.isEmpty else { return nil }
+        var total = 0
+        for lesson in lessons {
+            guard let minutes = lesson.minutes, (1...10080).contains(minutes) else { return nil }
+            total += minutes
+        }
+        return total
+    }
+
+    var validRoadmap: Bool {
+        guard let levels else { return stages.allSatisfy { $0.level == nil } }
+        guard isCourse, !levels.isEmpty, placement?.isBlank == false,
+            levels.allSatisfy({ !$0.title.isBlank && !$0.scope.isBlank && !$0.criterion.isBlank })
+        else { return false }
+        var last = 0
+        for chapter in stages {
+            guard let number = chapter.level, number >= last, number > 0, number <= levels.count else {
+                return false
+            }
+            let level = levels[number - 1]
+            guard level.assessment?.isBlank == false, let resources = level.resources,
+                !resources.isEmpty, resources.allSatisfy({ !$0.isBlank }),
+                chapter.lessons.allSatisfy(\.hasPractice)
+            else { return false }
+            last = number
+        }
+        return true
+    }
+
     var lessonCount: Int { stages.reduce(0) { $0 + $1.lessons.count } }
     var current: String? {
         stages.indices.contains(stage - 1) ? stages[stage - 1].title : nil
@@ -128,7 +178,9 @@ struct Proposal: Codable, Equatable {
     }
 
     var complete: Bool {
-        guard canSave, route.current != nil, !route.goal.isBlank, !route.next.isBlank else { return false }
+        guard canSave, route.current != nil, !route.goal.isBlank, !route.next.isBlank, route.validRoadmap else {
+            return false
+        }
         if route.isCourse && route.currentLesson == nil { return false }
         return route.stages.allSatisfy { stage in
             guard !stage.outcome.isBlank && !stage.pace.isBlank else { return false }

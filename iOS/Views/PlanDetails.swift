@@ -123,7 +123,10 @@ struct PlanDetails: View {
         } footer: {
             if preview { Text(localized("草案可修改，确认后才会创建。")) }
         }
-        RouteStages(route: .constant(route), editing: false, plan: preview ? nil : store.plan) { chapter, lesson in
+        RouteStages(
+            route: .constant(route), editing: false, plan: preview ? nil : store.plan,
+            expandLevel: store.levelAction
+        ) { chapter, lesson in
             if preview {
                 var revised = proposal
                 revised.route.move(to: chapter, lesson: lesson)

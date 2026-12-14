@@ -137,7 +137,9 @@ struct PlanInspector: View {
         } else {
             section(localized("目标"), brief.goal)
             section(localized("当前起点"), brief.baseline)
-            section(localized("时间与条件"), brief.constraints)
+            if brief.kind != .practice || !brief.constraints.isBlank {
+                section(localized("时间与条件"), brief.constraints)
+            }
         }
         if let kind = brief.kind {
             LabeledContent {
@@ -164,12 +166,9 @@ struct PlanInspector: View {
                 }.fixedSize(horizontal: false, vertical: true)
             }
         }
-        if !brief.ready {
+        if !brief.question.isBlank {
             Divider()
-            section(
-                localized("接下来想了解"),
-                brief.question.isEmpty
-                    ? localized("聊聊你最近独立完成的一件事，或说说卡住的地方。") : brief.question)
+            section(localized("接下来想了解"), brief.question)
         }
         if let previous = store.current.previousProposal {
             DisclosureGroup(localized("之前的提纲"), isExpanded: $showPrevious) {
@@ -216,6 +215,7 @@ struct PlanInspector: View {
             }
             RouteStages(
                 route: draft.route, editing: editing, plan: browsingPlan ? store.plan : nil,
+                expandLevel: store.levelAction,
                 selectLesson: lessonAction)
         }
     }

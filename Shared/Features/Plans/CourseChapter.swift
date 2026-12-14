@@ -65,7 +65,7 @@ struct CourseChapter: View {
                     LessonRow(
                         lesson: $chapter.lessons.row(at: i, value: lesson, count: lessons.count),
                         chapter: number, number: i + 1,
-                        current: currentLesson == i + 1, editing: editing,
+                        current: currentLesson == i + 1, editing: editing, hasLevel: chapter.level != nil,
                         record: progress?[lesson.id], select: selectLesson
                     ) {
                         removeLesson(i)
@@ -93,6 +93,7 @@ private struct LessonRow: View {
     let number: Int
     let current: Bool
     let editing: Bool
+    let hasLevel: Bool
     let record: ProgressRecord?
     let select: ((Int, Int) -> Void)?
     let remove: () -> Void
@@ -107,8 +108,14 @@ private struct LessonRow: View {
                     Text("\(chapter).\(number)").font(Typography.caption.monospacedDigit())
                         .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .frame(minWidth: 23, alignment: .leading)
-                    Text(lesson.title.isEmpty ? localized("小节标题") : lesson.title)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(lesson.title.isEmpty ? localized("小节标题") : lesson.title)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let minutes = lesson.minutes {
+                            Text(String(format: localized("%d 分钟"), minutes))
+                                .font(Typography.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer(minLength: 3)
                     if let record { ProgressSymbol(state: record.state) }
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -135,12 +142,21 @@ private struct LessonRow: View {
                     PlanField(localized("小节标题"), text: $lesson.title)
                     PlanField(localized("学习目标"), text: $lesson.objective)
                     PlanField(localized("例子"), text: $lesson.example)
+                    if hasLevel {
+                        PlanField(
+                            localized("动手练习"),
+                            text: Binding(get: { lesson.exercise ?? "" }, set: { lesson.exercise = $0 }))
+                        minutesField
+                    }
                     PlanField(localized("理解检验"), text: $lesson.check)
                     Button(localized("移除本节"), role: .destructive, action: remove).planActionStyle()
                 } else {
                     VStack(alignment: .leading, spacing: 15) {
                         detail(localized("学习目标"), lesson.objective)
                         detail(localized("例子"), lesson.example)
+                        if let exercise = lesson.exercise, !exercise.isBlank {
+                            detail(localized("动手练习"), exercise)
+                        }
                         detail(localized("理解检验"), lesson.check)
                         if record != nil, let id = lesson.id {
                             ProgressDetails(id: id, title: lesson.title)
@@ -156,6 +172,24 @@ private struct LessonRow: View {
             }
         }
         .onAppear { if lesson.title.isEmpty { expanded = true } }
+    }
+
+    private var minutesField: some View {
+        let label = localized("预计总时长（分钟）")
+        let minutes = Binding<String>(
+            get: { lesson.minutes.map { String($0) } ?? "" },
+            set: { lesson.minutes = Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(Typography.caption).foregroundStyle(.secondary)
+            TextField(label, text: minutes)
+                .textFieldStyle(.plain).padding(9).settingsGroup()
+                #if os(iOS)
+                    .keyboardType(.numberPad)
+                #endif
+            if !(1...10080).contains(lesson.minutes ?? 0) {
+                Text(localized("请输入 1 至 10080 之间的整数。")).font(Typography.caption).foregroundStyle(.orange)
+            }
+        }
     }
 
     private func detail(_ label: String, _ value: String) -> some View {

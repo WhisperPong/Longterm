@@ -5,6 +5,7 @@ struct AgentReply {
     var text = ""
     var brief: PlanBrief?
     var diagnostic: Bool?
+    var answeredDiagnostic: Bool?
     var proposal: Proposal?
     var progress: ProgressUpdate?
     var digest: ConversationDigest?
@@ -15,7 +16,9 @@ private struct AgentEvent: Decodable {
     let delta: String?
     let stages: [StagePreview]?
     let brief: PlanBrief?
+    let feedback: String?
     let diagnostic: Bool?
+    let answeredDiagnostic: Bool?
     let proposal: Proposal?
     let progress: ProgressUpdate?
     let digest: ConversationDigest?
@@ -59,6 +62,7 @@ final class AgentBridge {
         _ turn: AgentTurn, transport: Transport, update: @escaping (String, [StagePreview]) -> Void
     ) async throws -> AgentReply {
         var reply = AgentReply()
+        var feedback = ""
         var preview = [StagePreview]()
         var request: String?
         var done = false
@@ -81,6 +85,8 @@ final class AgentBridge {
                 if let brief = event.brief {
                     reply.brief = brief
                     reply.diagnostic = event.diagnostic
+                    reply.answeredDiagnostic = event.answeredDiagnostic
+                    feedback = event.feedback ?? ""
                 }
                 if let proposal = event.proposal {
                     guard proposal.complete else { throw failure }
@@ -111,10 +117,17 @@ final class AgentBridge {
                 continue
             }
             if done {
-                if let question = reply.brief?.question, !question.isBlank {
-                    reply.text = question
-                } else if reply.proposal != nil {
-                    reply.text = localized("草案已准备好，你可以先查看，再决定是否采用。")
+                if reply.brief != nil || reply.proposal != nil {
+                    let next =
+                        reply.proposal == nil
+                        ? reply.brief?.question ?? ""
+                        : localized("草案已准备好，你可以先查看，再决定是否采用。")
+                    let message =
+                        feedback.isBlank ? reply.text.trimmingCharacters(in: .whitespacesAndNewlines) : feedback
+                    reply.text =
+                        message.hasSuffix(next)
+                        ? message
+                        : [message, next].filter { !$0.isBlank }.joined(separator: "\n\n")
                 }
                 guard !reply.text.isBlank else { throw failure }
                 return reply

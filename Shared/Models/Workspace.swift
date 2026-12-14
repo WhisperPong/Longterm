@@ -7,6 +7,8 @@ struct ChatEntry: Codable, Identifiable, Equatable {
     let role: Role
     let text: String
     var diagnostic: Bool?
+    // A reply to a diagnostic can be a scheduling preference instead of an answer.
+    var answeredDiagnostic: Bool?
     var date = Date()
     var position: String?
     var branchID: UUID?
@@ -30,7 +32,7 @@ struct PlanJournal: Codable {
             switch entry.role {
             case .assistant: pending = entry.diagnostic == true
             case .user:
-                if pending { answers.append(entry.text) }
+                if pending && entry.answeredDiagnostic != false { answers.append(entry.text) }
                 pending = false
             case .note: break
             }
@@ -130,8 +132,11 @@ struct Workspace: Codable {
         let text = turn.prompt.text
         var chat = session
         if let brief = reply.brief {
-            guard plan.isDraft, chat.proposal == nil,
-                brief.evidence.isBlank || turn.answers.contains(where: { $0.contains(brief.evidence) })
+            let verified =
+                brief.kind == .practice
+                ? text.contains(brief.evidence) || brief.evidence == turn.practiceEvidence
+                : turn.answers.contains(where: { $0.contains(brief.evidence) })
+            guard plan.isDraft, chat.proposal == nil, brief.evidence.isBlank || verified
             else { throw AppError(localized("还需要用一个具体的回答确认起点。")) }
             chat.brief = brief
         }
@@ -154,13 +159,16 @@ struct Workspace: Codable {
         if selected == chat.id { library.lastModel = turn.model }
         let route = turn.prompt.plan?.route
         let user = ChatEntry(
-            role: .user, text: text, position: route?.position, branchID: chat.branchID, topicID: route?.topicID)
+            role: .user, text: text, answeredDiagnostic: reply.answeredDiagnostic, position: route?.position,
+            branchID: chat.branchID, topicID: route?.topicID)
         journal.entries.append(user)
         journal.entries.append(
             ChatEntry(
                 role: .assistant, text: reply.text, diagnostic: reply.diagnostic, position: route?.position,
                 branchID: chat.branchID, topicID: route?.topicID, replyTo: user.id))
-        if let route, let id = route.topicID, reply.proposal == nil, turn.prompt.proposal == nil {
+        if let route, let id = route.topicID, reply.proposal == nil, turn.prompt.proposal == nil,
+            turn.activity == nil
+        {
             let prior = progressRecord(for: id)
             let updated =
                 text == route.explanationRequest

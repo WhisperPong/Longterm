@@ -281,9 +281,10 @@ struct ContextTests {
         var space = try history(0)
         let original = space.plan
         let route = try #require(original.route)
+        #expect(route.levels == nil)
         let first = try #require(route.stages[0].lessons[0].id)
         space.saveProgress(ProgressRecord(state: .completed, learned: "before edit"), for: first)
-        let turn = space.turn(text: "把第一章放到第二章，保留进度。", model: model)
+        let turn = space.turn(text: "把旧目录作为第一级，交换前两章，保留进度。", model: model)
         var calls = 0
         let proposal = try await AgentBridge().run(turn) { data, receive in
             calls += 1
@@ -303,6 +304,7 @@ struct ContextTests {
                         [
                             "id": lesson.id!.uuidString, "title": "Revised " + lesson.title,
                             "objective": lesson.objective, "example": lesson.example, "check": lesson.check,
+                            "exercise": "Review " + lesson.title, "minutes": 60,
                         ]
                     }
                     return [
@@ -310,12 +312,9 @@ struct ContextTests {
                         "pace": part.pace, "lessons": lessons,
                     ]
                 }
-                try tool(
-                    "propose_course",
-                    [
-                        "name": "Revised", "goal": route.goal, "chapters": chapters,
-                        "chapter": 2, "lesson": 1, "next": "Review",
-                    ], receive)
+                let revised = TestPlans.courseArguments(
+                    name: "Revised", goal: route.goal, chapters: chapters, level: 1, chapter: 2)
+                try tool("propose_course", revised, receive)
             }
         } update: { _, _ in
         }
@@ -323,8 +322,129 @@ struct ContextTests {
         try space.record(proposal, for: turn)
         #expect(space.plan.route == route)
         try space.confirm(#require(space.session.proposal))
+        #expect(space.plan.route?.currentLevel == 1)
+        #expect(space.plan.route?.currentLesson?.minutes == 60)
         #expect(space.plan.route?.topicID == first)
         #expect(space.plan.progress[first].learned == "before edit")
         #expect(space.plan.completion.completed == 1)
+    }
+
+    @Test func expandAnAdjacentLevelWithoutReplacingExistingWork() async throws {
+        var space = Workspace()
+        let levels = (1...3).map { number in
+            CourseLevel(title: "Level \(number)", scope: "Scope", criterion: "Explain the mechanism")
+        }
+        var initial = TestPlans.course
+        initial.route.levels = levels
+        initial.route.placement = "Start at level 2"
+        initial.route.levels?[1].resources = ["My own dataset"]
+        initial.route.levels?[1].assessment = "Compare distributions"
+        for i in initial.route.stages.indices {
+            initial.route.stages[i].level = 2
+            for j in initial.route.stages[i].lessons.indices {
+                initial.route.stages[i].lessons[j].minutes = 90
+                initial.route.stages[i].lessons[j].exercise = "My hand-edited exercise"
+            }
+        }
+        try space.addTestPlan(initial)
+        let old = try #require(space.plan.route)
+        let topic = try #require(old.topicID)
+        space.saveProgress(ProgressRecord(state: .completed, learned: "I can explain sampling."), for: topic)
+        let gap = try #require(old.stages[1].lessons[1].id)
+        space.saveProgress(ProgressRecord(state: .inProgress, remaining: "Compare temperatures"), for: gap)
+
+        for target in [3, 1] {
+            let previous = try #require(space.plan.route)
+            let turn = space.turn(text: "展开第 \(target) 级", model: model)
+            let item: Object = [
+                "title": "Lesson \(target)", "objective": "Explain", "example": "A case",
+                "check": "Predict", "exercise": "Compare", "minutes": 75,
+            ]
+            let chapter: Object = [
+                "title": "Chapter \(target)", "outcome": "Understand", "pace": "Flexible", "lessons": [item],
+            ]
+            var args = TestPlans.courseArguments(name: "Course", goal: "Learn", chapters: [chapter], level: target)
+            args["levels"] = levels.map { ["title": $0.title, "scope": $0.scope, "criterion": $0.criterion] }
+            args["placement"] = old.placement
+            var calls = 0
+            let reply = try await AgentBridge().run(turn) { data, receive in
+                calls += 1
+                switch calls {
+                case 1:
+                    let body = try #require(JSONSerialization.jsonObject(with: data) as? Object)
+                    let instructions = try #require(body["instructions"] as? String)
+                    #expect(instructions.contains("Explain the mechanism"))
+                    try tool("get_progress", ["scope": "outline", "level": target], receive)
+                case 2:
+                    let body = try #require(JSONSerialization.jsonObject(with: data) as? Object)
+                    let input = try #require(body["input"] as? [Object])
+                    let output = try #require(input.last?["output"] as? String)
+                    #expect(output.contains("Compare temperatures"))
+                    var invalid = args
+                    invalid["level"] = 4
+                    try tool("propose_course", invalid, receive)
+                case 3:
+                    try tool("propose_course", args, receive)
+                default:
+                    throw TestFailure(reason: "Unexpected level request")
+                }
+            } update: { _, _ in
+            }
+            #expect(calls == 3)
+            try space.record(reply, for: turn)
+            #expect(space.plan.route == previous)
+            let proposed = try #require(space.session.proposal)
+            #expect(proposed.route.currentLevel == target)
+            #expect(proposed.route.currentLesson?.title == "Lesson \(target)")
+            #expect(proposed.route.stages.filter { $0.level == 2 } == old.stages)
+            #expect(proposed.route.levels?[1] == old.levels?[1])
+            try space.confirm(proposed)
+        }
+        space.trackChanges()
+        var other = Workspace()
+        other.trackChanges()
+        try other.merge([JSONDecoder().decode(SyncSnapshot.self, from: JSONEncoder().encode(space.syncSnapshot()))]
+        )
+        other.resume(space.plan.id)
+        #expect(other.plan.route == space.plan.route)
+        #expect(other.plan.route?.stages.compactMap(\.level) == [1, 2, 2, 3])
+        #expect(other.plan.route?.minutes(forLevel: 2) == 360)
+        #expect(other.plan.progress[topic].state == .completed)
+        #expect(other.plan.completion == ProgressCount(completed: 1, total: 6))
+    }
+
+    @Test(arguments: StudyActivity.allCases)
+    func studyActionsStartWithoutGradingTheMenuRequest(_ activity: StudyActivity) async throws {
+        var space = try history(0)
+        let route = try #require(space.plan.route)
+        let turn = space.turn(text: activity.request(in: route), model: model)
+        #expect(turn.activity == activity)
+        var calls = 0
+        let reply = try await AgentBridge().run(turn) { data, receive in
+            calls += 1
+            let body = try #require(JSONSerialization.jsonObject(with: data) as? Object)
+            let instructions = try #require(body["instructions"] as? String)
+            #expect(instructions.contains("Requested activity: " + activity.rawValue))
+            let tools = try #require((body["tools"] as? [Object])?.first?["tools"] as? [Object])
+            #expect(tools.compactMap { $0["name"] as? String } == ["get_progress"])
+            let schema = try json(tools)
+            #expect(schema.contains("\"level\""))
+            #expect(!schema.contains("\"outline\""))
+            if calls == 1 && [.exam, .sheet, .project].contains(activity) {
+                try tool("get_progress", ["scope": "level"], receive)
+            } else {
+                if calls == 2 {
+                    let input = try #require(body["input"] as? [Object])
+                    let output = try #require(input.last?["output"] as? String)
+                    #expect(output.contains("Chapter") && output.contains("Topic"))
+                }
+                try respond("开始练习。", receive)
+            }
+        } update: { _, _ in
+        }
+        try space.record(reply, for: turn)
+        #expect(space.plan.archive == nil)
+        #expect(space.plan.route == route)
+        #expect(space.turn(text: "我的回答", model: model).activity == nil)
     }
 }

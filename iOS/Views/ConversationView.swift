@@ -23,6 +23,11 @@ struct ConversationView: View {
                     explainLesson: {
                         if let text = store.plan.route?.explanationRequest { send(text) }
                     },
+                    startActivity: { activity in
+                        focused = false
+                        guard model != nil else { return selectModel() }
+                        store.startActivity(activity)
+                    },
                     moveTo: { stage, lesson in
                         store.update { $0.move(to: stage, lesson: lesson) }
                     }

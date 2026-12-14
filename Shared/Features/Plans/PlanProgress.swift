@@ -5,6 +5,7 @@ struct PlanPosition: View {
     let busy: Bool
     let canExplainLesson: Bool
     let explainLesson: () -> Void
+    let startActivity: (StudyActivity) -> Void
     let moveTo: (Int, Int) -> Void
 
     private var route: Route { plan.outline.route }
@@ -12,24 +13,12 @@ struct PlanPosition: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             #if os(iOS)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        positionMenu.frame(minWidth: 94, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
-                        controls.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        positionMenu
-                        HStack(spacing: 8) { controls }
-                    }
-                }
-                .buttonStyle(CompactGlassButtonStyle())
+                positionAndControls.buttonStyle(CompactGlassButtonStyle())
             #else
-                HStack(spacing: 12) {
+                if route.isCourse {
+                    positionAndControls.buttonStyle(.glass).controlSize(.large)
+                } else {
                     positionMenu
-                    if route.isCourse {
-                        Spacer(minLength: 2)
-                        controls.buttonStyle(.glass).controlSize(.large)
-                    }
                 }
             #endif
             let suggested = plan.progress[route.topicID].next
@@ -43,6 +32,19 @@ struct PlanPosition: View {
         #if os(iOS)
             .font(.subheadline)
         #endif
+    }
+
+    private var positionAndControls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                positionMenu.frame(minWidth: 94, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+                controls.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                positionMenu
+                HStack(spacing: 8) { controls }
+            }
+        }
     }
 
     @ViewBuilder private var positionMenu: some View {
@@ -97,6 +99,16 @@ struct PlanPosition: View {
             .fixedSize()
             .disabled(!canExplainLesson)
             .help(localized("请助手讲解当前节并给出一个例子"))
+            Menu {
+                ForEach(StudyActivity.allCases, id: \.rawValue) { activity in
+                    Button(activity.title) { startActivity(activity) }
+                }
+            } label: {
+                Image(systemName: "graduationcap")
+            }
+            .menuIndicator(.hidden).buttonBorderShape(.circle).fixedSize()
+            .disabled(!canExplainLesson)
+            .help(localized("学习活动")).accessibilityLabel(localized("学习活动"))
             if let next = route.followingLesson {
                 nextButton(localized("下一节")) { moveTo(next.chapter, next.lesson) }
             }

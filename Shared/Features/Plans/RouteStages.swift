@@ -14,6 +14,7 @@ struct RouteStages: View {
     @Binding var route: Route
     let editing: Bool
     var plan: Plan?
+    var expandLevel: ((Int) -> Void)?
     var selectLesson: ((Int, Int) -> Void)?
 
     var body: some View {
@@ -26,10 +27,22 @@ struct RouteStages: View {
                         .foregroundStyle(.secondary).fixedSize()
                 }.padding(.vertical, 8)
             }
+            if route.isCourse, let levels = route.levels, !levels.isEmpty {
+                CourseLadder(route: $route, editing: editing, expandLevel: expandLevel)
+                    .padding(.vertical, 14)
+                Divider()
+            }
             let stages = route.stages
             ForEach(Array(stages.enumerated()), id: \.offset) { index, item in
                 let stage = $route.stages.row(at: index, value: item, count: stages.count)
                 if index > 0 { Divider() }
+                if route.isCourse, let number = item.level, let levels = route.levels,
+                    number > 0, number <= levels.count, index == 0 || stages[index - 1].level != number
+                {
+                    Text(levels[number - 1].heading(number))
+                        .font(Typography.section.weight(.medium)).foregroundStyle(.tint)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
+                }
                 Group {
                     if route.isCourse {
                         CourseChapter(
@@ -52,10 +65,136 @@ struct RouteStages: View {
             }
             if editing {
                 Button(route.isCourse ? localized("添加章") : localized("添加阶段"), systemImage: "plus") {
-                    route.stages.append(PlanStage(title: "", lessons: route.isCourse ? [Lesson()] : []))
+                    var chapter = PlanStage(title: "", lessons: route.isCourse ? [Lesson()] : [])
+                    if route.isCourse, let levels = route.levels, !levels.isEmpty {
+                        let last = levels.lastIndex { $0.assessment != nil }
+                        chapter.level = route.stages.last?.level ?? (last ?? 0) + 1
+                    }
+                    route.stages.append(chapter)
                 }.planActionStyle().padding(.vertical, 8)
             }
         }
+    }
+}
+
+extension CourseLevel {
+    fileprivate func heading(_ number: Int) -> String {
+        String(format: localized("第 %d 级 · %@"), number, title)
+    }
+}
+
+private struct CourseLadder: View {
+    @Binding var route: Route
+    let editing: Bool
+    let expandLevel: ((Int) -> Void)?
+
+    private var levels: Binding<[CourseLevel]> {
+        Binding(get: { route.levels ?? [] }, set: { route.levels = $0 })
+    }
+
+    var body: some View {
+        let items = levels.wrappedValue
+        let expanded = Set(route.stages.compactMap(\.level))
+        VStack(alignment: .leading, spacing: 16) {
+            if editing {
+                PlanField(
+                    localized("推荐起点"),
+                    text: Binding(get: { route.placement ?? "" }, set: { route.placement = $0 }))
+            } else if let placement = route.placement, !placement.isBlank {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(localized("推荐起点")).font(Typography.caption).foregroundStyle(.secondary)
+                    Text(placement).textSelection(.enabled)
+                }
+            }
+            Text(localized("学习阶梯")).font(Typography.section.weight(.medium))
+            ForEach(Array(items.enumerated()), id: \.offset) { index, level in
+                let number = index + 1
+                CourseLevelRow(
+                    level: levels.row(at: index, value: level, count: items.count),
+                    number: number, current: route.currentLevel == number,
+                    minutes: route.minutes(forLevel: number), editing: editing,
+                    expanded: expanded.contains(number),
+                    expandLevel: expandLevel)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CourseLevelRow: View {
+    @Binding var level: CourseLevel
+    let number: Int
+    let current: Bool
+    let minutes: Int?
+    let editing: Bool
+    let expanded: Bool
+    let expandLevel: ((Int) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if editing {
+                PlanField(String(format: localized("第 %d 级"), number), text: $level.title)
+            } else {
+                Text(level.heading(number))
+                    .font(Typography.section).foregroundStyle(
+                        current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            }
+            if current || minutes != nil {
+                HStack(spacing: 10) {
+                    if current { Text(localized("当前级别")).foregroundStyle(.tint) }
+                    if let minutes {
+                        Text(String(format: localized("预计 %@"), duration(minutes))).monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }.font(Typography.caption)
+            }
+            if editing {
+                PlanField(localized("学习范围"), text: $level.scope)
+                PlanField(localized("通过标准"), text: $level.criterion)
+            } else {
+                Text(level.scope)
+                Text(String(format: localized("通过标准 · %@"), level.criterion)).foregroundStyle(.secondary)
+            }
+            if !expanded {
+                if !editing, let expandLevel {
+                    Button(localized("生成本级草案")) { expandLevel(number) }.planActionStyle()
+                }
+            } else if editing {
+                PlanField(
+                    localized("综合任务"),
+                    text: Binding(get: { level.assessment ?? "" }, set: { level.assessment = $0 }))
+                PlanField(
+                    localized("学习资料，每行一项"),
+                    text: Binding(
+                        get: { level.resources?.joined(separator: "\n") ?? "" },
+                        set: { level.resources = $0.components(separatedBy: .newlines) }))
+            } else {
+                if let assessment = level.assessment, !assessment.isBlank {
+                    Text(String(format: localized("综合任务 · %@"), assessment))
+                }
+                if let resources = level.resources, !resources.isEmpty {
+                    DisclosureGroup(localized("学习资料")) {
+                        ForEach(Array(resources.enumerated()), id: \.offset) { index, resource in
+                            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                Text("\(index + 1).").foregroundStyle(.secondary).monospacedDigit()
+                                Text(resource).frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(.top, 6)
+                        }
+                    }
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            Capsule().fill(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary)).frame(width: 2)
+        }
+    }
+
+    private func duration(_ minutes: Int) -> String {
+        if minutes < 60 { return String(format: localized("%d 分钟"), minutes) }
+        if minutes % 60 == 0 { return String(format: localized("%d 小时"), minutes / 60) }
+        return String(format: localized("%d 小时 %d 分钟"), minutes / 60, minutes % 60)
     }
 }
 

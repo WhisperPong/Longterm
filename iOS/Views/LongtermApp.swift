@@ -101,13 +101,13 @@ struct WorkspaceView: View {
         }
         .id(language)
         .confirmationDialog(
-            store.syncFolder == nil ? localized("移除这个计划和本机记录？") : localized("从所有同步设备移除这个计划及其记录？"),
+            store.workspace.syncIndex == nil ? localized("移除这个计划和本机记录？") : localized("从所有同步设备移除这个计划及其记录？"),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             titleVisibility: .visible, presenting: removing
         ) { plan in
             Button(localized("移除"), role: .destructive) {
                 let current = store.plan.id == plan.id
-                if store.update({ $0.removePlan(plan.id) }), current { goHome() }
+                if store.removePlan(plan.id), current { goHome() }
             }
         }
         .alert(

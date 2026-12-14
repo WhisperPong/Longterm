@@ -122,7 +122,16 @@ private struct Sidebar: View {
     @Binding var settings: SettingsTab?
     @ViewState private var search = ""
     @ViewState private var searching = false
+    @ViewState private var removing: Plan?
     @FocusState private var searchFocused: Bool
+
+    private var removalTitle: String {
+        guard let plan = removing else { return "" }
+        if plan.isDraft {
+            return String(format: localized("移除草案「%@」？"), store.library.title(forDraft: plan))
+        }
+        return String(format: localized("移除计划「%@」？"), plan.name)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -152,6 +161,25 @@ private struct Sidebar: View {
         .font(Typography.interface)
         .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 12)
         .frame(maxHeight: .infinity, alignment: .top)
+        .confirmationDialog(
+            removalTitle,
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible, presenting: removing
+        ) { plan in
+            Button(localized("移除"), role: .destructive) {
+                let current = store.plan.id == plan.id
+                if store.removePlan(plan.id), current {
+                    endSearch()
+                    page = .today
+                }
+            }
+            Button(localized("取消"), role: .cancel) {}
+        } message: { _ in
+            Text(
+                store.workspace.syncIndex == nil
+                    ? localized("相关对话、笔记、进度和每日安排也会从本机移除。此操作无法撤销。")
+                    : localized("相关对话、笔记、进度和每日安排也会移除。此操作无法撤销，并会在下次同步时影响其他设备。"))
+        }
     }
 
     private var planList: some View {
@@ -204,7 +232,8 @@ private struct Sidebar: View {
                                 details: {
                                     store.resume(plan.id)
                                     page = .editor(plan.outline)
-                                })
+                                },
+                                remove: { removing = plan })
                         }
                     } else {
                         ForEach(plans) { plan in
@@ -227,6 +256,7 @@ private struct Sidebar: View {
                             }
                             .buttonStyle(SidebarStyle(selected: page != .today && plan.id == store.plan.id))
                             .help(plan.name)
+                            .contextMenu { removeButton(plan) }
                         }
                     }
                     if !drafts.isEmpty {
@@ -241,11 +271,16 @@ private struct Sidebar: View {
                                 page = .plan
                                 endSearch()
                             }
+                            .contextMenu { removeButton(draft) }
                         }
                     }
                 }
             }
         }
+    }
+
+    private func removeButton(_ plan: Plan) -> some View {
+        Button(localized("移除"), systemImage: "trash", role: .destructive) { removing = plan }
     }
 
     private func row(

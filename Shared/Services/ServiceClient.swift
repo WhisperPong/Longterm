@@ -108,14 +108,18 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
 enum ServiceClient {
     static let api = URL(string: "https://api.openai.com/v1")!
     static let usage = URL(string: "https://chatgpt.com/settings/usage")!
-    static let session: URLSession = {
+    static let session = makeSession(resourceTimeout: 180)
+    // A detailed course may stream for several minutes. Keep the same idle timeout for stalled requests.
+    private static let streamingSession = makeSession(resourceTimeout: 600)
+
+    private static func makeSession(resourceTimeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCache = nil
         config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 180
+        config.timeoutIntervalForResource = resourceTimeout
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
-    }()
+    }
 
     static func request(
         url: URL, token: String, body: Data? = nil, provider: Provider = .compatible
@@ -155,7 +159,7 @@ enum ServiceClient {
 
     @MainActor
     static func stream(_ request: URLRequest, receive: @MainActor (String) throws -> Bool) async throws {
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await streamingSession.bytes(for: request)
         try check(response)
         var count = 0
         for try await line in bytes.lines where line.hasPrefix("data:") {

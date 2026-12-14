@@ -1,5 +1,34 @@
 import Foundation
 
+enum StudyActivity: String, CaseIterable, Encodable {
+    case quiz, feynman, sheet, project, exam
+
+    var title: String {
+        switch self {
+        case .quiz: localized("本节测验")
+        case .feynman: localized("复述补漏")
+        case .sheet: localized("速查表")
+        case .project: localized("综合项目")
+        case .exam: localized("阶段考试")
+        }
+    }
+
+    func request(in route: Route) -> String {
+        let focus: String
+        switch self {
+        case .quiz, .feynman:
+            focus = route.position ?? route.goal
+        case .sheet, .project, .exam:
+            if let number = route.currentLevel, let levels = route.levels, number > 0, number <= levels.count {
+                focus = levels[number - 1].title
+            } else {
+                focus = route.goal
+            }
+        }
+        return String(format: localized("请围绕「%@」开始「%@」。"), focus, title)
+    }
+}
+
 enum ProgressState: String, Codable, CaseIterable {
     case notStarted, inProgress, completed
 

@@ -74,6 +74,7 @@ final class ModelProviders: ObservableObject {
     }
 
     func revokePermissions() { allowed.removeAll() }
+    func revokePermissions(for plan: UUID) { allowed[plan] = nil }
 
     func saveAPI(_ provider: Provider, address: String, key: String, models: String) throws {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
