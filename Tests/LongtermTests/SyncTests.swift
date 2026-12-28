@@ -62,6 +62,9 @@ struct SyncTests {
         #expect(phone.library.plans.count == 1)
         #expect(phone.session.model == nil)
         #expect(phone.draft.isEmpty)
+        let local = Model(provider: "openai", id: "other")
+        phone.library.lastModel = local
+        #expect(Model.selected(in: phone.library, from: [local], account: "chatgpt") == nil)
     }
 
     @Test func twoOfflineLessonsMergeIndependentlyOfCursorAndCourseEdit() throws {

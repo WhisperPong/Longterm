@@ -46,7 +46,6 @@ struct ChatView: View {
             }
             if !starting { inputSection }
         }
-        .modifier(SendPermission(store: store))
         .sheet(isPresented: $recording) { NoteEditor().deferSyncWhileEditing() }
         .onChange(of: store.current.id, initial: true) {
             pendingModel = nil
@@ -57,7 +56,6 @@ struct ChatView: View {
                 focused = true
             }
         }
-        .onChange(of: store.pending?.session) { if store.pending == nil && !store.busy { focused = true } }
         .onChange(of: choosingModel) { if !choosingModel && pendingModel == nil { focused = true } }
     }
 

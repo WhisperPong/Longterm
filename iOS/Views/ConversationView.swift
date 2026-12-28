@@ -35,7 +35,6 @@ struct ConversationView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .sheet(isPresented: $recording) { NoteEditor().deferSyncWhileEditing() }
-        .modifier(SendPermission(store: store))
     }
 
     private var welcome: some View {

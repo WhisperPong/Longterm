@@ -405,24 +405,32 @@ struct Model: Hashable, Codable {
     var name: String?
     var contextWindow: Int?
     var maxTokens: Int?
+    var serverID: UUID?
 
     var label: String { name ?? id }
 
     static func selected(in library: Library, from models: [Model], account: String) -> Model? {
-        if let choice = library.current.model ?? library.lastModel {
+        // A synced conversation may have history but no local provider choice.
+        let session = library.current
+        guard session.model != nil || session.title.isEmpty else { return nil }
+        if let choice = session.model ?? library.lastModel {
             return models.first { $0 == choice }
         }
-        guard library.current.title.isEmpty else { return nil }
         if models.count == 1 || models.allSatisfy({ $0.provider == account }) { return models.first }
         return nil
     }
 
+    func hasSameProvider(as other: Model?) -> Bool {
+        provider == other?.provider && serverID == other?.serverID
+    }
+
     static func == (lhs: Model, rhs: Model) -> Bool {
-        lhs.provider == rhs.provider && lhs.id == rhs.id
+        lhs.hasSameProvider(as: rhs) && lhs.id == rhs.id
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(provider)
+        hasher.combine(serverID)
         hasher.combine(id)
     }
 }

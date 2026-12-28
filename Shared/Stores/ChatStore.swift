@@ -3,10 +3,9 @@ import Foundation
 
 @MainActor
 final class ChatStore: ObservableObject {
-    struct PendingSend: Equatable {
+    private struct SendRequest {
         let session: UUID
         let model: Model
-        let destination: String
         let text: String
         let generate: Bool
         let draft: String
@@ -15,7 +14,7 @@ final class ChatStore: ObservableObject {
     }
 
     private struct SendFailure {
-        let item: PendingSend
+        let item: SendRequest
         let message: String
     }
 
@@ -34,7 +33,6 @@ final class ChatStore: ObservableObject {
     private var syncPending = false
     private var localEditors = 0
     @Published private var activeReply: LiveReply?
-    @Published var pending: PendingSend?
     @Published private(set) var localError: String?
     @Published private var failures: [UUID: SendFailure] = [:]
     @Published var showDetails = false
@@ -90,9 +88,8 @@ final class ChatStore: ObservableObject {
     var canSubmit: Bool { canRequest && !draft.isBlank }
     var canSend: Bool { canSubmit && selectedModel != nil }
 
-    private func isCurrent(_ item: PendingSend) -> Bool {
+    private func isCurrent(_ item: SendRequest) -> Bool {
         item.session == current.id && item.model == selectedModel
-            && item.destination == providers.destination(item.model)
             && item.draft == draft && item.topic == plan.route?.topicID
             && item.lastEntry == workspace.lastEntry?.id
             && (!item.generate || canGeneratePlan)
@@ -190,7 +187,6 @@ final class ChatStore: ObservableObject {
             confirmation = nil
         }
         if next.session.id != current.id {
-            pending = nil
             confirmation = nil
             showDetails = false
         }
@@ -223,13 +219,12 @@ final class ChatStore: ObservableObject {
     }
 
     func removePlan(_ id: UUID) -> Bool {
-        guard library.plans.contains(where: { $0.id == id }), update({ $0.removePlan(id) }) else { return false }
-        providers.revokePermissions(for: id)
-        return true
+        guard library.plans.contains(where: { $0.id == id }) else { return false }
+        return update { $0.removePlan(id) }
     }
 
     func shouldAskAboutHistory(_ model: Model) -> Bool {
-        current.model?.provider != model.provider && workspace.entries.contains { $0.role != .note }
+        !model.hasSameProvider(as: current.model) && workspace.entries.contains { $0.role != .note }
     }
 
     func choose(_ model: Model) { update { $0.choose(model) } }
@@ -292,30 +287,13 @@ final class ChatStore: ObservableObject {
 
     private func request(_ message: String, generate: Bool = false) {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canRequest, !text.isBlank, let model = selectedModel else { return }
-        let item = PendingSend(
-            session: current.id, model: model, destination: providers.destination(model),
-            text: text, generate: generate, draft: draft, topic: plan.route?.topicID,
-            lastEntry: workspace.lastEntry?.id)
-        if providers.requiresSendConfirmation(for: model, in: plan.id) {
-            pending = item
-            return
-        }
-        begin(item)
-    }
-
-    func allow(_ item: PendingSend) {
-        guard canRequest, isCurrent(item) else { return }
-        providers.allow(item.model, in: plan.id)
-        begin(item)
-    }
-
-    private func begin(_ item: PendingSend) {
-        guard !busy, save() else { return }
+        guard canRequest, !text.isBlank, let model = selectedModel, save() else { return }
+        let item = SendRequest(
+            session: current.id, model: model, text: text, generate: generate,
+            draft: draft, topic: plan.route?.topicID, lastEntry: workspace.lastEntry?.id)
         let turn = workspace.turn(
             text: item.text, model: item.model, generate: item.generate,
             automaticSummaries: !UserDefaults.standard.bool(forKey: "disableSummaries"))
-        let planID = plan.id
         error = nil
         confirmation = nil
         let live = LiveReply(session: item.session, text: item.text)
@@ -324,7 +302,7 @@ final class ChatStore: ObservableObject {
             defer { if !Task.isCancelled { clearLiveReply() } }
             do {
                 try Task.checkCancellation()
-                let transport = try await providers.transport(for: item.model, in: planID)
+                let transport = try await providers.transport(for: item.model)
                 try Task.checkCancellation()
                 let answer = try await live.run(turn, transport: transport)
                 try Task.checkCancellation()
@@ -355,7 +333,7 @@ final class ChatStore: ObservableObject {
 
 extension ChatStore {
     var syncFolder: SyncFolder? { workspace.syncFolder }
-    private var postponeSync: Bool { busy || pending != nil || localEditors > 0 }
+    private var postponeSync: Bool { busy || localEditors > 0 }
 
     func beginLocalEdit() { localEditors += 1 }
     func endLocalEdit() {
@@ -383,7 +361,6 @@ extension ChatStore {
     func clearLocalWorkspace() -> Bool {
         guard !busy, update({ $0 = Workspace() }) else { return false }
         resetSync()
-        providers.revokePermissions()
         return true
     }
 

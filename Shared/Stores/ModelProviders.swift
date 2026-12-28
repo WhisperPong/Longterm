@@ -19,7 +19,6 @@ final class ModelProviders: ObservableObject {
     private(set) var models: [Model] = []
     @Published private(set) var browser: LoginPage?
     @Published private(set) var busy = false
-    @Published private(set) var allowed: [UUID: Set<String>] = [:]
     @Published var error: String?
 
     @Published private(set) var catalogErrors: [Provider: ModelListIssue] = [:]
@@ -80,23 +79,6 @@ final class ModelProviders: ObservableObject {
         }
     }
 
-    func allow(_ model: Model, in plan: UUID) {
-        guard requiresSendConfirmation(for: model, in: plan) else { return }
-        allowed[plan, default: []].insert(destination(model))
-    }
-
-    func requiresSendConfirmation(for model: Model, in plan: UUID) -> Bool {
-        // Only these two services use the built-in OpenAI endpoint. A compatible
-        // server can offer the same model IDs at a different destination.
-        switch model.service {
-        case .codex, .openai: false
-        default: allowed[plan]?.contains(destination(model)) != true
-        }
-    }
-
-    func revokePermissions() { allowed.removeAll() }
-    func revokePermissions(for plan: UUID) { allowed[plan] = nil }
-
     func saveAPI(_ provider: Provider, address: String, key: String, models: String) throws {
         if provider == .compatible {
             let config = try CompatibleAPI(address: address, key: key, models: models, existing: api.compatible)
@@ -110,7 +92,6 @@ final class ModelProviders: ObservableObject {
             if api.keys[provider] != key { forgetModels(provider) }
             api.keys[provider] = key
         }
-        revokePermissions()
         error = nil
         Task { await refreshModels(provider) }
     }
@@ -124,7 +105,6 @@ final class ModelProviders: ObservableObject {
         } else {
             api.keys[provider] = nil
         }
-        revokePermissions()
         error = nil
     }
 
@@ -153,7 +133,6 @@ final class ModelProviders: ObservableObject {
                 let authorized = try await flow.exchange(grant)
                 try Task.checkCancellation()
                 try save(authorized)
-                allowed.removeAll()
                 forgetModels(.codex)
                 if canInfer { try await fetchCodex() }
             } catch {
@@ -184,7 +163,6 @@ final class ModelProviders: ObservableObject {
             }
             try save(next)
             forgetModels(.codex)
-            allowed.removeAll()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -215,17 +193,13 @@ final class ModelProviders: ObservableObject {
         return updated.accessToken
     }
 
-    func transport(for model: Model, in plan: UUID) async throws -> AgentBridge.Transport {
+    func transport(for model: Model) async throws -> AgentBridge.Transport {
         guard models.contains(model) else { throw AppError(localized("选择模型")) }
-        guard !requiresSendConfirmation(for: model, in: plan) else {
-            throw AppError(localized("请先选择模型并允许发送。"))
-        }
         let accessToken = model.service == .codex ? try await accessToken() : nil
         return { body, receive in
             try Task.checkCancellation()
             let request = try await MainActor.run {
-                guard self.models.contains(model), !self.requiresSendConfirmation(for: model, in: plan)
-                else { throw CancellationError() }
+                guard self.models.contains(model) else { throw CancellationError() }
                 if let accessToken {
                     return ServiceClient.request(
                         url: ServiceClient.api.appending(path: "responses"), token: accessToken, body: body)

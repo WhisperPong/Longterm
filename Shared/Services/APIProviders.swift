@@ -45,13 +45,14 @@ struct APIProviders {
 
     var models: [Model] {
         Provider.apiProviders.filter(connected).flatMap { provider in
-            let models = live[provider] ?? catalog.filter { $0.service == provider }
+            var models = live[provider] ?? catalog.filter { $0.service == provider }
             guard provider == .compatible, let compatible else { return models }
             let discovered = Set(models.map(\.id))
+            for id in compatible.modelIDs where !discovered.contains(id) {
+                models.append(Model(provider: provider.rawValue, id: id))
+            }
+            for i in models.indices { models[i].serverID = compatible.serverID }
             return models
-                + compatible.modelIDs.filter { !discovered.contains($0) }.map {
-                    Model(provider: provider.rawValue, id: $0)
-                }
         }
     }
 

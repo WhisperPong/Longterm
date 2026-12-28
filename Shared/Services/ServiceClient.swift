@@ -47,6 +47,8 @@ enum CredentialStore {
 
 struct CompatibleAPI: Codable {
     let base: URL
+    // Older configurations and their saved model choices both have a nil ID.
+    let serverID: UUID?
     let key: String
     let modelIDs: [String]
 
@@ -76,6 +78,7 @@ struct CompatibleAPI: Codable {
             let url = parts.url
         else { throw AppError(localized("请填写不含密钥的 HTTPS 服务地址。")) }
         base = url
+        serverID = existing?.base == url ? existing?.serverID : UUID()
         // Reuse a stored key for model list edits only at the same destination.
         if key.isBlank, let existing, existing.matchesAddress(address) {
             self.key = existing.key

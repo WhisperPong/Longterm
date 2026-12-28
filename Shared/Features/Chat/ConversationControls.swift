@@ -46,42 +46,7 @@ extension ChatStore {
     }
 }
 
-struct SendPermission: ViewModifier {
-    @ObservedObject var store: ChatStore
-
-    private var isPresented: Binding<Bool> {
-        Binding {
-            store.pending != nil
-        } set: { visible in
-            guard !visible, let item = store.pending else { return }
-            // SwiftUI can dismiss the alert during a view update. Clear only that request afterwards.
-            Task { @MainActor in
-                if store.pending == item { store.pending = nil }
-            }
-        }
-    }
-
-    func body(content: Content) -> some View {
-        content.alert(
-            localized("允许将内容发送给所选模型？"),
-            isPresented: isPresented,
-            presenting: store.pending
-        ) { item in
-            Button(localized("取消"), role: .cancel) {}
-            Button(localized("允许并发送")) { store.allow(item) }
-        } message: { item in
-            Text(
-                String(
-                    format: localized(
-                        "本次使用期间，%@ 可收到本计划的输入、目标、草案、起点、记忆、相关进度和会话内容。长对话可自动生成摘要，可能产生额外用量。其他计划和私人笔记不会发送。可在设置中关闭摘要或撤回授权。"
-                    ),
-                    item.destination))
-        }
-    }
-}
-
 struct ConversationPreferences: View {
-    @EnvironmentObject private var providers: ModelProviders
     @AppStorage("disableSummaries") private var disabled = false
 
     var body: some View {
@@ -92,16 +57,9 @@ struct ConversationPreferences: View {
                 Toggle(localized("自动总结长对话"), isOn: Binding(get: { !disabled }, set: { disabled = !$0 }))
                     .labelsHidden().toggleStyle(.switch)
             }
-            if providers.canInfer || providers.api.connected(.openai) {
-                Text(localized("使用 ChatGPT 或 OpenAI 官方 API 时，消息和当前计划的相关内容会直接发送给 OpenAI。"))
-                    .font(Typography.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
-            }
-            if !providers.allowed.isEmpty {
-                Divider()
-                Button(localized("下次向第三方服务发送前重新询问")) { providers.revokePermissions() }
-                    .buttonStyle(.plain).foregroundStyle(.tint).padding(.vertical, 12)
-            }
+            Text(localized("发送消息或发起学习活动时，当前计划的相关内容会发给所选模型。其他计划和私人笔记不会发送。"))
+                .font(Typography.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
         }
     }
 }

@@ -90,17 +90,6 @@ extension CoreTests {
     }
 
     @Test static func providers() throws {
-        let providers = ModelProviders()
-        let model = Model(provider: "anthropic", id: "test")
-        let planID = UUID()
-        try expect(providers.requiresSendConfirmation(for: model, in: planID), "Allowed before consent")
-        providers.allow(model, in: planID)
-        try expect(!providers.requiresSendConfirmation(for: model, in: planID), "Authorization lost")
-        try expect(providers.requiresSendConfirmation(for: model, in: UUID()), "Consent shared with another plan")
-        let other = Model(provider: "compatible", id: "test")
-        try expect(providers.requiresSendConfirmation(for: other, in: planID), "Provider changed")
-        providers.revokePermissions()
-        try expect(providers.requiresSendConfirmation(for: model, in: planID), "Consent not revoked")
         let catalog = ModelCatalog(models: [
             .init(slug: "top", displayName: "Top", visibility: "list"),
             .init(slug: "internal", displayName: "Hidden", visibility: "hide"),

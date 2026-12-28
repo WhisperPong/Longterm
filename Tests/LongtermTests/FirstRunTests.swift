@@ -18,17 +18,12 @@ struct FirstRunTests {
     }
 
     @MainActor
-    private func interruptSend(_ store: ChatStore) throws {
-        let item = try #require(store.pending)
-        store.pending = nil
-        store.allow(item)
-        // Revoke before yielding the main actor so transport fails without contacting a server.
-        store.providers.revokePermissions()
+    private func failSend(_ store: ChatStore) async throws {
         try #require(store.busy)
-    }
-
-    @MainActor
-    private func waitForSendToFinish(_ store: ChatStore) async throws {
+        // Disconnect before yielding the main actor so the request never reaches the network.
+        let api = store.providers.api
+        store.providers.restoreAPI(APIProviders())
+        defer { store.providers.restoreAPI(api) }
         let deadline = ContinuousClock.now + .seconds(2)
         while store.busy && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
@@ -36,45 +31,38 @@ struct FirstRunTests {
         try #require(!store.busy)
     }
 
-    @Test @MainActor func onlyOfficialOpenAIConnectionsSkipTheSendPrompt() async throws {
+    @Test @MainActor func disconnectedModelsCannotCreateATransport() async throws {
         let providers = ModelProviders()
-        let plan = UUID()
         for provider in Provider.allCases {
-            let model = Model(provider: provider.rawValue, id: "gpt-4")
-            let direct = provider == .codex || provider == .openai
-            #expect(providers.requiresSendConfirmation(for: model, in: plan) == !direct)
-            if direct {
-                // Suppressing the prompt must not authorize a disconnected account.
-                await #expect(throws: AppError.self) {
-                    _ = try await providers.transport(for: model, in: plan)
-                }
+            let model = Model(provider: provider.rawValue, id: "test")
+            await #expect(throws: AppError.self) {
+                _ = try await providers.transport(for: model)
             }
         }
     }
 
-    @Test @MainActor func openAISendsDirectlyAcrossPlansAndRestartsOnlyAfterUserAction() throws {
+    @Test @MainActor func allAPIServicesSendDirectlyAcrossPlansAndRestartsOnlyAfterUserAction() throws {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }
         var api = APIProviders()
         try api.loadCatalog()
-        api.keys[.openai] = "stub"
-        let model = try #require(api.models.first)
-        for _ in 0..<2 {
-            let providers = ModelProviders(catalogDirectory: file.deletingPathExtension())
-            providers.restoreAPI(api)
-            let store = ChatStore(url: file, providers: providers)
+        for provider in Provider.apiProviders where provider != .compatible { api.keys[provider] = "stub" }
+        api.compatible = try CompatibleAPI(address: "https://example.test/v1", key: "stub", models: "test")
+        let providers = ModelProviders(catalogDirectory: file.deletingPathExtension())
+        providers.restoreAPI(api)
+        let store = ChatStore(url: file, providers: providers)
+        for service in Provider.apiProviders {
+            let model = try #require(providers.models.first { $0.service == service })
+            let goal = "My goal for \(service.rawValue)"
+            try #require(store.startPlan(goal: goal))
             store.choose(model)
-            for goal in ["First idea", "Another idea"] {
-                try #require(store.startPlan(goal: goal))
-                try #require(store.selectedModel == model)
-                #expect(!store.busy)
-                #expect(store.messages.isEmpty)
-                store.send()
+            for chat in [store, ChatStore(url: file, providers: providers)] {
+                try #require(chat.selectedModel == model && chat.draft == goal)
+                #expect(!chat.busy && chat.messages.isEmpty)
+                chat.send()
                 // Stop on the same actor before the network task can run.
-                defer { store.stop() }
-                #expect(store.pending == nil)
-                #expect(store.liveReply?.question.text == goal)
-                #expect(providers.allowed.isEmpty)
+                defer { chat.stop() }
+                #expect(chat.liveReply?.question.text == goal)
             }
         }
     }
@@ -86,18 +74,17 @@ struct FirstRunTests {
         store.editBrief(
             PlanBrief(goal: "Sketch", baseline: "Beginner", evidence: "First attempt", kind: .practice))
         store.generatePlan()
-        let original = try #require(store.pending)
-        try interruptSend(store)
-        try await waitForSendToFinish(store)
+        let original = try #require(store.liveReply?.question.text)
+        try await failSend(store)
         let retry = try #require(store.retryAction)
         retry()
-        #expect(store.pending?.generate == true)
-        #expect(store.pending?.text == original.text)
+        #expect(store.generatingPlan)
+        #expect(store.liveReply?.question.text == original)
         #expect(store.draft.isEmpty)
-        store.pending = nil
+        store.stop()
         store.choose(Model(provider: "anthropic", id: "another"))
         retry()
-        #expect(store.pending == nil)
+        #expect(!store.busy)
         #expect(store.retryAction == nil)
         #expect(store.error == nil)
     }
@@ -116,11 +103,11 @@ struct FirstRunTests {
         let plan = store.plan.id
         store.draft = "First idea"
         store.send()
-        try interruptSend(store)
+        try #require(store.busy)
         try #require(store.startPlan(goal: "Second idea"))
         #expect(store.replyingPlanID == plan)
         #expect(!store.library.hasHistory)
-        try await waitForSendToFinish(store)
+        try await failSend(store)
         #expect(store.replyingPlanID == nil)
         #expect(store.error == nil)
         #expect(store.retryAction == nil)
@@ -130,7 +117,8 @@ struct FirstRunTests {
         let retry = try #require(store.retryAction)
         store.error = nil
         retry()
-        #expect(store.pending?.text == "First idea")
+        defer { store.stop() }
+        #expect(store.liveReply?.question.text == "First idea")
     }
 
     @Test @MainActor func lessonActionsCanRetryOnlyInTheOriginalLesson() async throws {
@@ -138,35 +126,52 @@ struct FirstRunTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let store = try connectedStore(file)
         try #require(store.update { try $0.addTestPlan(TestPlans.course) })
+        store.choose(try #require(store.providers.models.first))
         store.explainLesson()
-        try interruptSend(store)
-        try await waitForSendToFinish(store)
+        try await failSend(store)
         #expect(store.error != nil)
         #expect(store.draft.isEmpty)
         let retry = try #require(store.retryAction)
         store.moveTo(1, lesson: 2)
         #expect(store.retryAction == nil)
         retry()
-        #expect(store.pending == nil)
         #expect(!store.busy)
     }
 
-    @Test @MainActor func approvalDoesNotFollowAModelIDToANewAddress() throws {
+    @Test @MainActor func retriesAndExistingTransportsCannotFollowAModelIDToANewAddress() async throws {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }
         let store = try connectedStore(file)
+        let model = try #require(store.selectedModel)
+        let transport = try await store.providers.transport(for: model)
+        try #require(
+            store.update { try $0.record(AgentReply(text: "Answer"), for: $0.turn(text: "First", model: model)) })
         store.draft = "Private idea"
         store.send()
-        let item = try #require(store.pending)
-        store.pending = nil
+        try await failSend(store)
+        let retry = try #require(store.retryAction)
         var api = APIProviders()
-        api.compatible = try CompatibleAPI(address: "https://second.test/v1", key: "another", models: "test")
+        api.compatible = try CompatibleAPI(
+            address: "https://second.test/v1", key: "another", models: "test",
+            existing: store.providers.api.compatible)
         store.providers.restoreAPI(api)
-        store.allow(item)
-        defer { store.stop() }
+        let replacement = try #require(store.providers.models.first)
+        #expect(store.selectedModel == nil)
+        #expect(store.shouldAskAboutHistory(replacement))
+        #expect(store.retryAction == nil)
+        retry()
         #expect(!store.busy)
-        #expect(store.providers.requiresSendConfirmation(for: item.model, in: store.plan.id))
         #expect(store.draft == "Private idea")
+        await #expect(throws: AppError.self) {
+            _ = try await store.providers.transport(for: model)
+        }
+        await #expect(throws: CancellationError.self) {
+            try await transport(Data()) { _ in false }
+        }
+        store.choose(replacement)
+        #expect(store.canSend && !store.busy)
+        #expect(store.messages.map(\.text) == ["First", "Answer"])
+        #expect(!store.shouldAskAboutHistory(replacement))
     }
 
     @Test func reopeningADraftFindsTheDisplayedConversationWithoutCombiningHistory() throws {
@@ -231,11 +236,8 @@ struct FirstRunTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let store = try connectedStore(file)
         store.draft = "Keep this idea"
-        store.send()
-        let item = try #require(store.pending)
-        store.pending = nil
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
-        store.allow(item)
+        store.send()
         defer { store.stop() }
         #expect(store.localError != nil)
         #expect(!store.busy)
@@ -302,7 +304,7 @@ struct FirstRunTests {
             #expect(store.messages.isEmpty)
             #expect(store.canSubmit)
             #expect(!store.canSend)
-            #expect(store.pending == nil)
+            #expect(!store.busy)
         }
         #expect(store.library.drafts.count == GoalExample.allCases.count)
         var api = APIProviders()
@@ -312,22 +314,20 @@ struct FirstRunTests {
         let selected = try #require(providers.models.last)
         store.choose(selected)
         #expect(store.canSend)
-        #expect(store.pending == nil)
-        let original = store.plan
-        store.send()
-        #expect(store.pending?.text == GoalExample.habit.goal)
-        #expect(store.pending?.model == selected)
         #expect(!store.busy)
         #expect(store.messages.isEmpty)
-        store.pending = nil
+        let original = store.plan
         #expect(store.draft == GoalExample.habit.goal)
-        #expect(providers.requiresSendConfirmation(for: selected, in: original.id))
+        store.send()
+        #expect(store.liveReply?.question.text == GoalExample.habit.goal)
+        store.stop()
+        #expect(store.draft == GoalExample.habit.goal)
         try #require(store.startPlan())
         #expect(store.draft.isEmpty)
         store.resume(original.id)
         #expect(store.draft == GoalExample.habit.goal)
         #expect(store.selectedModel == selected)
-        #expect(store.pending == nil)
+        #expect(!store.busy)
     }
 
     @MainActor
@@ -344,9 +344,7 @@ struct FirstRunTests {
         let goal = "  An unsent goal\n"
         editor.wrappedValue = goal
         store.send()
-        let pending = try #require(store.pending)
-        store.pending = nil
-        store.allow(pending)
+        try #require(store.busy)
         // Simulate the field losing focus as the live reply replaces it.
         let disabled = store.composerText
         #expect(disabled.wrappedValue.isEmpty)
@@ -465,6 +463,7 @@ struct FirstRunTests {
         let saved = try CompatibleAPI(address: endpoint, key: "stub", models: "")
         let updated = try CompatibleAPI(address: " \(endpoint)\n", key: "", models: "a, b，a \nc", existing: saved)
         #expect(updated.key == saved.key)
+        #expect(updated.serverID == saved.serverID)
         #expect(updated.modelIDs == ["a", "b", "c"])
         for changed in ["https://different.test/v1", "https://example.test/other", "https://example.test:8443/v1"]
         {
