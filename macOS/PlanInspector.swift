@@ -99,6 +99,9 @@ struct PlanInspector: View {
         .font(Typography.interface)
         .tint(tint)
         .background {
+            if editing { Color.clear.deferSyncWhileEditing() }
+        }
+        .background {
             Color(nsColor: .textBackgroundColor)
             LinearGradient(
                 colors: [tint.opacity(0.14), tint.opacity(0.065), .teal.opacity(0.055)],
@@ -136,8 +139,8 @@ struct PlanInspector: View {
             PlanField(localized("时间与条件"), text: item.constraints)
         } else {
             section(localized("目标"), brief.goal)
-            section(localized("当前起点"), brief.baseline)
-            if brief.kind != .practice || !brief.constraints.isBlank {
+            if !brief.baseline.isBlank { section(localized("当前起点"), brief.baseline) }
+            if !brief.constraints.isBlank {
                 section(localized("时间与条件"), brief.constraints)
             }
         }
@@ -244,6 +247,10 @@ struct PlanInspector: View {
                     Typography.caption
                 )
                 .foregroundStyle(.secondary)
+            } else if store.plan.isDraft && store.current.proposal != nil && !editing && !store.busy {
+                Text(localized("可以在对话里提出修改。确认创建后，第一步会出现在「今日」。"))
+                    .font(Typography.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 10) {
                 if generating && course && !store.liveStages.isEmpty {
@@ -251,15 +258,21 @@ struct PlanInspector: View {
                     Text(String(format: localized("%d 章 · %d 节"), store.liveStages.count, count))
                         .font(Typography.caption.monospacedDigit()).foregroundStyle(.secondary)
                 } else if !generating {
-                    Button(editing ? localized("完成编辑") : localized("修改")) { editing.toggle() }
-                        .disabled(store.busy)
+                    Button(
+                        editing ? localized("完成编辑") : localized("修改"),
+                        systemImage: editing ? "checkmark" : "pencil"
+                    ) {
+                        editing.toggle()
+                    }
+                    .labelStyle(.titleAndIcon).buttonStyle(.borderless)
+                    .disabled(store.busy)
                 }
                 Spacer()
                 if generating {
                     Button(localized("停止生成"), action: store.stop)
                 } else if let proposal = store.current.proposal {
                     Button(store.plan.isDraft ? localized("确认创建") : localized("采纳调整")) {
-                        store.update { try $0.confirm(proposal) }
+                        store.confirm(proposal)
                     }
                     .buttonStyle(.glassProminent)
                     .disabled(store.busy || !proposal.complete)

@@ -6,8 +6,17 @@ final class ChatStore: ObservableObject {
     struct PendingSend {
         let session: UUID
         let model: Model
+        let destination: String
         let text: String
         let generate: Bool
+        let draft: String
+        let topic: UUID?
+        let lastEntry: UUID?
+    }
+
+    private struct SendFailure {
+        let item: PendingSend
+        let message: String
     }
 
     enum SyncStatus: Equatable {
@@ -26,17 +35,30 @@ final class ChatStore: ObservableObject {
     private var localEditors = 0
     @Published private var activeReply: LiveReply?
     @Published var pending: PendingSend?
-    @Published var error: String?
+    @Published private(set) var localError: String?
+    @Published private var failures: [UUID: SendFailure] = [:]
     @Published var showDetails = false
+    @Published private(set) var confirmation: String?
+    var error: String? {
+        get { localError ?? currentFailure?.message }
+        set {
+            localError = newValue
+            if failures[current.id] != nil { failures[current.id] = nil }
+        }
+    }
 
-    let providers = ModelProviders()
+    let providers: ModelProviders
     let url: URL
     private var canSave = false
     private var autosave: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var providerChanges: AnyCancellable?
 
-    init(url: URL = URL.applicationSupportDirectory.appending(path: "Longterm/workspace.json")) {
+    init(
+        url: URL = URL.applicationSupportDirectory.appending(path: "Longterm/workspace.json"),
+        providers: ModelProviders = ModelProviders()
+    ) {
+        self.providers = providers
         self.url = url
         do {
             workspace = try Workspace.load(url)
@@ -49,33 +71,72 @@ final class ChatStore: ObservableObject {
     var plan: Plan { workspace.plan }
     var current: PlanSession { workspace.session }
     var replying: UUID? { activeReply?.session }
+    var replyingPlanID: UUID? {
+        guard let replying else { return nil }
+        return library.sessions.first { $0.id == replying }?.planID
+    }
     var liveReply: LiveReply? { replying == current.id ? activeReply : nil }
     var busy: Bool { activeReply != nil }
     var selectedModel: Model? { providers.selected(in: library) }
-    var canSend: Bool { canSave && !busy && !providers.busy && selectedModel != nil && !draft.isBlank }
+    var preferredAPIProvider: Provider {
+        // The current model can be missing from a failed or incomplete catalog.
+        if let service = (current.model ?? library.lastModel)?.service, providers.api.connected(service) {
+            return service
+        }
+        return Provider.apiProviders.first(where: providers.api.connected) ?? .openai
+    }
+
+    private var canRequest: Bool { canSave && !busy && !providers.busy }
+    var canSubmit: Bool { canRequest && !draft.isBlank }
+    var canSend: Bool { canSubmit && selectedModel != nil }
+
+    private func isCurrent(_ item: PendingSend) -> Bool {
+        item.session == current.id && item.model == selectedModel
+            && item.destination == providers.destination(item.model)
+            && item.draft == draft && item.topic == plan.route?.topicID
+            && item.lastEntry == workspace.lastEntry?.id
+            && (!item.generate || canGeneratePlan)
+    }
+
+    private var currentFailure: SendFailure? {
+        guard let failure = failures[current.id], isCurrent(failure.item) else { return nil }
+        return failure
+    }
+
+    var retryAction: (() -> Void)? {
+        guard localError == nil, canRequest, let item = currentFailure?.item else { return nil }
+        // iOS may dismiss its alert before invoking the action. Keep the original command
+        // and validate it again, including when the input field was empty.
+        return { [weak self] in
+            guard let self, self.isCurrent(item) else { return }
+            self.request(item.text, generate: item.generate)
+        }
+    }
+
     var generatingPlan: Bool {
         guard let replying else { return false }
         return library.sessions.first { $0.id == replying }?.readyToDraft == true
     }
     var liveStages: [StagePreview] { liveReply?.stages ?? [] }
     var canContinueInterview: Bool {
-        !busy && !providers.busy && plan.isDraft && current.proposal == nil && selectedModel != nil
-            && draft.isBlank
+        canRequest && plan.isDraft && current.proposal == nil && selectedModel != nil && draft.isBlank
     }
     var canGeneratePlan: Bool { canContinueInterview && current.readyToDraft }
-    var canExplainLesson: Bool {
-        !busy && !providers.busy && selectedModel != nil && draft.isBlank && plan.route?.currentLesson != nil
-            && current.proposal == nil
+    var canUseLessonControls: Bool {
+        canRequest && draft.isBlank && plan.route?.currentLesson != nil && current.proposal == nil
     }
+    var canExplainLesson: Bool { canUseLessonControls && selectedModel != nil }
 
     var draft: String {
         get { workspace.draft }
         set {
+            guard workspace.draft != newValue else { return }
+            if failures[current.id] != nil { failures[current.id] = nil }
             workspace.draft = newValue
             autosave?.cancel()
-            autosave = Task {
+            autosave = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(300))
-                if !Task.isCancelled { save() }
+                if !Task.isCancelled { self?.save() }
             }
         }
     }
@@ -86,9 +147,22 @@ final class ChatStore: ObservableObject {
         return entries
     }
 
-    func save() {
-        guard canSave else { return }
-        do { try workspace.save(url) } catch { self.error = error.localizedDescription }
+    @discardableResult
+    func save() -> Bool {
+        guard canSave else { return false }
+        do {
+            try persist(workspace)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    private func persist(_ next: Workspace) throws {
+        try next.save(url)
+        autosave?.cancel()
+        autosave = nil
     }
 
     @discardableResult
@@ -111,18 +185,43 @@ final class ChatStore: ObservableObject {
     }
 
     private func commit(_ next: Workspace) throws {
-        try next.save(url)
+        try persist(next)
+        if confirmation != nil && (next.plan != plan || next.lastEntry?.id != workspace.lastEntry?.id) {
+            confirmation = nil
+        }
         if next.session.id != current.id {
             pending = nil
+            confirmation = nil
             showDetails = false
         }
         if let replying, !next.library.sessions.contains(where: { $0.id == replying }) { stop() }
+        if !failures.isEmpty {
+            let sessions = Set(next.library.sessions.map(\.id))
+            failures = failures.filter { sessions.contains($0.key) }
+        }
         workspace = next
     }
 
     func select(_ id: UUID) { update { $0.library.select(id) } }
-    func startPlan() { update { $0.startPlan() } }
-    func resume(_ id: UUID) { update { $0.resume(id) } }
+    @discardableResult
+    func startPlan(goal: String = "") -> Bool {
+        update {
+            $0.startPlan()
+            if !goal.isBlank { $0.draft = goal }
+        }
+    }
+    @discardableResult
+    func resume(_ id: UUID, stage: Int? = nil, lesson: Int = 1) -> Bool {
+        guard library.sessions.contains(where: { $0.planID == id }) else { return false }
+        return update { workspace in
+            workspace.resume(id)
+            let route = workspace.plan.route
+            if let stage, stage != route?.stage || lesson != (route?.lesson ?? 1) {
+                workspace.move(to: stage, lesson: lesson)
+            }
+        }
+    }
+
     func removePlan(_ id: UUID) -> Bool {
         guard library.plans.contains(where: { $0.id == id }), update({ $0.removePlan(id) }) else { return false }
         providers.revokePermissions(for: id)
@@ -139,6 +238,20 @@ final class ChatStore: ObservableObject {
     func editBrief(_ brief: PlanBrief) { update { $0.library.current.brief = brief } }
     func editProposal(_ proposal: Proposal) { update { $0.editProposal(proposal) } }
     func dismissProposal() { update { $0.discardProposal() } }
+
+    func confirm(_ proposal: Proposal) {
+        let creating = plan.isDraft
+        guard update({ try $0.confirm(proposal) }) else { return }
+        showDetails = false
+        if creating {
+            confirmation =
+                plan.route?.isCourse == true
+                ? localized("课程已加入「今日」。点「讲解本节」就能开始第一课。")
+                : localized("计划已加入「今日」。先试试上面的第一步，再点「记录进展」。")
+        } else {
+            confirmation = localized("已采纳调整。")
+        }
+    }
 
     func generatePlan() {
         guard canGeneratePlan else { return }
@@ -177,10 +290,13 @@ final class ChatStore: ObservableObject {
 
     func send() { request(draft) }
 
-    func request(_ message: String, generate: Bool = false) {
+    private func request(_ message: String, generate: Bool = false) {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !busy, !providers.busy, !text.isBlank, canSave, let model = selectedModel else { return }
-        let item = PendingSend(session: current.id, model: model, text: text, generate: generate)
+        guard canRequest, !text.isBlank, let model = selectedModel else { return }
+        let item = PendingSend(
+            session: current.id, model: model, destination: providers.destination(model),
+            text: text, generate: generate, draft: draft, topic: plan.route?.topicID,
+            lastEntry: workspace.lastEntry?.id)
         guard providers.canSend(model, in: plan.id) else {
             pending = item
             return
@@ -189,21 +305,21 @@ final class ChatStore: ObservableObject {
     }
 
     func allow(_ item: PendingSend) {
-        guard item.session == current.id, item.model == selectedModel else { return }
+        guard canRequest, isCurrent(item) else { return }
         providers.allow(item.model, in: plan.id)
         begin(item)
     }
 
     private func begin(_ item: PendingSend) {
-        guard !busy else { return }
+        guard !busy, save() else { return }
         let turn = workspace.turn(
             text: item.text, model: item.model, generate: item.generate,
             automaticSummaries: !UserDefaults.standard.bool(forKey: "disableSummaries"))
         let planID = plan.id
         error = nil
+        confirmation = nil
         let live = LiveReply(session: item.session, text: item.text)
         activeReply = live
-        save()
         sending = Task {
             defer { if !Task.isCancelled { clearLiveReply() } }
             do {
@@ -217,7 +333,9 @@ final class ChatStore: ObservableObject {
                     showDetails = true
                 }
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+                if !Task.isCancelled {
+                    failures[item.session] = SendFailure(item: item, message: error.localizedDescription)
+                }
             }
         }
     }

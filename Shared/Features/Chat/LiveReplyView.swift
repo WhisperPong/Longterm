@@ -8,15 +8,16 @@ struct LiveReplyView: View {
         if !reply.blocks.isEmpty {
             ReplyBlocks(blocks: reply.blocks, reveals: reduceMotion ? [:] : reply.reveals)
         } else {
-            #if os(iOS)
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(reply.stages.isEmpty ? localized("正在思考…") : localized("正在编排章节与例子…"))
-                }
-                .font(.subheadline).foregroundStyle(.secondary)
-            #else
+            HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-            #endif
+                if let stage = reply.stages.last {
+                    Text(localized("正在整理草案…") + "  \(reply.stages.count). " + stage.title)
+                        .lineLimit(2)
+                } else {
+                    Text(localized("正在思考…"))
+                }
+            }
+            .font(Typography.interface).foregroundStyle(.secondary)
         }
         #if os(iOS)
             ForEach(Array(reply.stages.enumerated()), id: \.offset) { index, stage in

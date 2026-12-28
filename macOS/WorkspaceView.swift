@@ -16,6 +16,7 @@ struct WorkspaceView: View {
     @Binding var settings: SettingsTab?
     @ViewState private var columns = NavigationSplitViewVisibility.all
     @ViewState private var showPlanPanel = false
+    @ViewState private var choosingModel = false
 
     private var panelSession: UUID? {
         guard settings == nil, page == .plan else { return nil }
@@ -41,13 +42,14 @@ struct WorkspaceView: View {
                 }
                 .toolbar {
                     if settings == nil && page == .plan {
-                        if !store.plan.isDraft {
-                            ToolbarItem(placement: .navigation) { planTitle }
-                                .sharedBackgroundVisibility(.hidden)
+                        ToolbarItem(placement: .navigation) {
+                            Text(store.conversationTitle).font(Typography.section).lineLimit(1).padding(
+                                .leading, 12)
                         }
+                        .sharedBackgroundVisibility(.hidden)
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                         ToolbarItemGroup(placement: .primaryAction) {
-                            let sessions = store.library.sessions.filter { $0.planID == store.plan.id }
+                            let sessions = store.library.currentPlanSessions
                             if sessions.count > 1 {
                                 Menu {
                                     ForEach(sessions) { session in
@@ -61,7 +63,7 @@ struct WorkspaceView: View {
                             }
                             if !store.plan.isDraft {
                                 Button {
-                                    page = .editor(store.plan.outline)
+                                    page = .editor(store.plan.editableOutline)
                                 } label: {
                                     Label(localized("计划详情"), systemImage: "slider.horizontal.3")
                                         .labelStyle(.titleAndIcon)
@@ -73,9 +75,9 @@ struct WorkspaceView: View {
                                 Button {
                                     showPlanPanel.toggle()
                                 } label: {
-                                    Label(localized("计划侧栏"), systemImage: "sidebar.right")
+                                    Label(panelTitle, systemImage: "sidebar.right")
                                 }
-                                .help(localized("显示或收起计划侧栏"))
+                                .help(showPlanPanel ? localized("收起侧栏") : panelTitle)
                             }
                         }
                     }
@@ -88,28 +90,54 @@ struct WorkspaceView: View {
                     .inspectorColumnWidth(min: 300, ideal: 350, max: 510)
             }
         }
-        .onChange(of: panelSession, initial: true) { showPlanPanel = panelSession != nil }
+        .onChange(of: panelSession, initial: true) {
+            showPlanPanel = panelSession != nil && store.current.proposal != nil
+        }
         .onChange(of: store.generatingPlan) {
             if store.generatingPlan, let panelSession, store.replying == panelSession { showPlanPanel = true }
         }
         .onChange(of: store.current.proposal != nil) {
-            if panelSession != nil && store.current.proposal != nil { showPlanPanel = true }
+            if panelSession != nil { showPlanPanel = store.current.proposal != nil }
         }
         .onChange(of: settings) { if settings != nil { columns = .all } }
+        .onChange(of: page) { choosingModel = false }
+        .alert(
+            localized("Longterm 提示"),
+            isPresented: Binding(
+                get: { page == .today && settings == nil && store.localError != nil },
+                set: { if !$0 { store.error = nil } })
+        ) {
+            Button(localized("好"), role: .cancel) {}
+        } message: {
+            Text(store.localError ?? "")
+        }
     }
 
-    private var planTitle: some View {
-        Text(store.plan.name).font(Typography.section).lineLimit(1).padding(.leading, 12)
+    private var panelTitle: String {
+        if store.current.proposal != nil { return localized("查看草案") }
+        if store.plan.isDraft { return localized("了解起点") }
+        return store.plan.route?.isCourse == true ? localized("课程目录") : localized("计划侧栏")
+    }
+
+    private var returnToChat: ((Provider) -> Void)? {
+        guard page == .plan else { return nil }
+        return { provider in
+            settings = nil
+            choosingModel = store.selectedModel?.service != provider
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch settings {
         case .general: GeneralSettings(directory: store.url.deletingLastPathComponent())
-        case .providers(let provider): ProviderSettings(provider: provider ?? .openai)
+        case .providers(let provider):
+            ProviderSettings(provider: provider, preferred: store.preferredAPIProvider, returnToChat: returnToChat)
         case nil:
             switch page {
             case .today: TodayView(store: store, page: $page)
-            case .plan: ChatView(store: store, settings: $settings)
+            case .plan:
+                ChatView(
+                    store: store, settings: $settings, choosingModel: $choosingModel, showPanel: $showPlanPanel)
             case .editor(let draft): PlanEditor(store: store, proposal: draft, page: $page)
             }
         }
@@ -128,7 +156,8 @@ private struct Sidebar: View {
     private var removalTitle: String {
         guard let plan = removing else { return "" }
         if plan.isDraft {
-            return String(format: localized("移除草案「%@」？"), store.library.title(forDraft: plan))
+            let draft = store.library.drafts.first { $0.id == plan.id }
+            return String(format: localized("移除草案「%@」？"), draft?.title ?? localized("计划草案"))
         }
         return String(format: localized("移除计划「%@」？"), plan.name)
     }
@@ -148,13 +177,17 @@ private struct Sidebar: View {
                     .help(localized("今日 ⌘1"))
                 row(
                     localized("新建计划"), "plus.circle",
-                    selected: page != .today && store.plan.isDraft && !store.library.drafts.contains(store.plan)
+                    selected: page != .today && store.plan.isDraft && !store.current.hasPlanContent
                 ) {
-                    store.startPlan()
+                    guard store.startPlan() else { return }
                     page = .plan
                     endSearch()
                 }.help(localized("新建计划 ⌘N"))
-                planList.padding(.top, 15)
+                if !store.library.isEmpty || searching {
+                    planList.padding(.top, 15)
+                } else {
+                    Spacer()
+                }
                 row(localized("设置"), "gearshape") { settings = .general }.help(localized("设置 ⌘,"))
             }
         }
@@ -192,9 +225,13 @@ private struct Sidebar: View {
                     Button(action: endSearch) { Image(systemName: "xmark.circle.fill") }
                         .accessibilityLabel(localized("清除搜索"))
                 } else {
-                    Text(page == .today ? localized("计划进度") : localized("长期计划")).font(Typography.caption)
+                    Text(
+                        store.library.active.isEmpty
+                            ? localized("准备中的计划")
+                            : page == .today ? localized("计划进度") : localized("长期计划")
+                    ).font(Typography.caption)
                     Spacer()
-                    if !store.library.active.isEmpty || !store.library.drafts.isEmpty {
+                    if !store.library.isEmpty {
                         Button {
                             searching = true
                         } label: {
@@ -207,13 +244,15 @@ private struct Sidebar: View {
             .foregroundStyle(.secondary).buttonStyle(.plain)
             .padding(.horizontal, 10).frame(height: 25)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2) {
+                    let current = store.current
+                    let replyingPlanID = store.replyingPlanID
                     let plans = store.library.active.filter {
                         search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
                     }
                     let drafts = store.library.drafts(matching: search)
-                    if plans.isEmpty && drafts.isEmpty {
-                        Text(search.isEmpty ? localized("暂无计划") : localized("没有匹配的计划"))
+                    if plans.isEmpty && drafts.isEmpty && !search.isEmpty {
+                        Text(localized("没有匹配的计划"))
                             .foregroundStyle(.tertiary).padding(.leading, 10).frame(height: 29)
                     }
                     if page == .today && !searching {
@@ -222,23 +261,17 @@ private struct Sidebar: View {
                                 plan: plan, last: plan.id == plans.last?.id, busy: store.busy,
                                 today: { store.scheduleBinding(for: DailySchedule.key(for: Date())) },
                                 open: { stage, lesson in
-                                    store.resume(plan.id)
-                                    if let stage, stage != plan.route?.stage || lesson != (plan.route?.lesson ?? 1)
-                                    {
-                                        store.moveTo(stage, lesson: lesson)
-                                    }
-                                    page = .plan
+                                    if store.resume(plan.id, stage: stage, lesson: lesson) { page = .plan }
                                 },
                                 details: {
-                                    store.resume(plan.id)
-                                    page = .editor(plan.outline)
+                                    if store.resume(plan.id) { page = .editor(store.plan.editableOutline) }
                                 },
                                 remove: { removing = plan })
                         }
                     } else {
                         ForEach(plans) { plan in
                             Button {
-                                store.resume(plan.id)
+                                guard store.resume(plan.id) else { return }
                                 page = .plan
                                 endSearch()
                             } label: {
@@ -246,32 +279,31 @@ private struct Sidebar: View {
                                     PlanSymbol(plan: plan).frame(width: 17)
                                     Text(plan.name).lineLimit(1)
                                     Spacer(minLength: 2)
-                                    if let running = store.replying,
-                                        store.library.sessions.first(where: { $0.id == running })?.planID
-                                            == plan.id
-                                    {
+                                    if replyingPlanID == plan.id {
                                         ProgressView().controlSize(.mini)
                                     }
                                 }
                             }
-                            .buttonStyle(SidebarStyle(selected: page != .today && plan.id == store.plan.id))
+                            .buttonStyle(SidebarStyle(selected: page != .today && plan.id == current.planID))
                             .help(plan.name)
                             .contextMenu { removeButton(plan) }
                         }
                     }
                     if !drafts.isEmpty {
-                        Text(localized("计划草案")).font(Typography.caption).foregroundStyle(.secondary)
-                            .padding(.leading, 10).padding(.top, plans.isEmpty ? 0 : 14).frame(minHeight: 24)
+                        if !store.library.active.isEmpty || searching {
+                            Text(localized("准备中的计划")).font(Typography.caption).foregroundStyle(.secondary)
+                                .padding(.leading, 10).padding(.top, plans.isEmpty ? 0 : 14).frame(minHeight: 24)
+                        }
                         ForEach(drafts) { draft in
                             row(
-                                store.library.title(forDraft: draft), "doc.text",
-                                selected: page != .today && store.plan.id == draft.id
+                                draft.title, "doc.text",
+                                selected: page != .today && current.planID == draft.id && current.hasPlanContent
                             ) {
-                                store.resume(draft.id)
+                                guard store.resume(draft.id) else { return }
                                 page = .plan
                                 endSearch()
                             }
-                            .contextMenu { removeButton(draft) }
+                            .contextMenu { removeButton(draft.plan) }
                         }
                     }
                 }

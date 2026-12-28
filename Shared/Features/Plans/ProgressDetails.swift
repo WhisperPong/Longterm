@@ -46,8 +46,8 @@ struct ProgressDetails: View {
             if chapter {
                 if !record.learned.isBlank { Text(record.learned).textSelection(.enabled) }
             } else {
-                field(localized("已学内容"), record.learned)
-                field(localized("已掌握"), record.mastered)
+                field(store.plan.route?.isCourse == true ? localized("已学内容") : localized("做了什么"), record.learned)
+                field(store.plan.route?.isCourse == true ? localized("已掌握") : localized("有效的做法"), record.mastered)
                 field(localized("仍需解决"), record.remaining)
                 field(localized("下一步"), record.next)
                 field(localized("判断依据"), record.evidence)
@@ -76,7 +76,7 @@ struct ProgressDetails: View {
     }
 }
 
-private struct ProgressEditor: View {
+struct ProgressEditor: View {
     let id: UUID
     let title: String
     let chapter: Bool
@@ -96,8 +96,18 @@ private struct ProgressEditor: View {
                                 Label(state.title, systemImage: state.symbol).tag(state)
                             }
                         }
-                        TextField(localized("已学内容"), text: $record.learned, axis: .vertical)
-                        TextField(localized("已掌握"), text: $record.mastered, axis: .vertical)
+                        let course = store.plan.route?.isCourse == true
+                        TextField(
+                            course ? localized("已学内容") : localized("做了什么"), text: $record.learned, axis: .vertical
+                        )
+                        .onChange(of: record.learned) { before, after in
+                            if before.isBlank && !after.isBlank && record.state == .notStarted {
+                                record.state = .inProgress
+                            }
+                        }
+                        TextField(
+                            course ? localized("已掌握") : localized("有效的做法"), text: $record.mastered, axis: .vertical
+                        )
                         TextField(localized("仍需解决"), text: $record.remaining, axis: .vertical)
                         TextField(localized("下一步"), text: $record.next, axis: .vertical)
                         TextField(localized("判断依据"), text: $record.evidence, axis: .vertical)

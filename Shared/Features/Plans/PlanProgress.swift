@@ -1,34 +1,46 @@
 import SwiftUI
 
 struct PlanPosition: View {
-    let plan: Plan
-    let busy: Bool
-    let canExplainLesson: Bool
-    let explainLesson: () -> Void
-    let startActivity: (StudyActivity) -> Void
-    let moveTo: (Int, Int) -> Void
+    @EnvironmentObject private var store: ChatStore
+    @ViewState private var editingProgress = false
+    @Binding var choosingModel: Bool
+    var dismissKeyboard: () -> Void = {}
 
-    private var route: Route { plan.outline.route }
+    private var plan: Plan { store.plan }
+    private var busy: Bool { store.busy || store.current.proposal != nil }
+    private var route: Route { plan.route ?? Route() }
+
+    private func study(_ activity: StudyActivity? = nil) {
+        dismissKeyboard()
+        guard store.selectedModel != nil else {
+            choosingModel = true
+            return
+        }
+        if let activity { store.startActivity(activity) } else { store.explainLesson() }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             #if os(iOS)
                 positionAndControls.buttonStyle(CompactGlassButtonStyle())
             #else
-                if route.isCourse {
-                    positionAndControls.buttonStyle(.glass).controlSize(.large)
-                } else {
-                    positionMenu
-                }
+                positionAndControls.buttonStyle(.glass).controlSize(.large)
             #endif
-            let suggested = plan.progress[route.topicID].next
-            let focus = suggested.isBlank ? (route.next.isEmpty ? route.goal : route.next) : suggested
+            let focus = plan.nextStep
             if !focus.isEmpty {
                 Text(focus).lineLimit(2).foregroundStyle(.secondary).help(focus)
             }
             Divider().padding(.top, 5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $editingProgress) {
+            if let id = route.topicID, let title = route.position {
+                ProgressEditor(
+                    id: id, title: title, chapter: false, record: store.workspace.progressRecord(for: id)
+                )
+                .deferSyncWhileEditing()
+            }
+        }
         #if os(iOS)
             .font(.subheadline)
         #endif
@@ -90,43 +102,50 @@ struct PlanPosition: View {
 
     @ViewBuilder private var controls: some View {
         if route.isCourse {
-            Button(action: explainLesson) {
+            Button(action: { study() }) {
                 Text(localized("讲解本节")).lineLimit(1)
                     #if os(macOS)
                         .padding(.horizontal, 4)
                     #endif
             }
             .fixedSize()
-            .disabled(!canExplainLesson)
+            .disabled(!store.canUseLessonControls)
             .help(localized("请助手讲解当前节并给出一个例子"))
             Menu {
                 ForEach(StudyActivity.allCases, id: \.rawValue) { activity in
-                    Button(activity.title) { startActivity(activity) }
+                    Button(activity.title) { study(activity) }
                 }
             } label: {
-                Image(systemName: "graduationcap")
+                Text(localized("学习活动"))
             }
-            .menuIndicator(.hidden).buttonBorderShape(.circle).fixedSize()
-            .disabled(!canExplainLesson)
+            .fixedSize()
+            .disabled(!store.canUseLessonControls)
             .help(localized("学习活动")).accessibilityLabel(localized("学习活动"))
             if let next = route.followingLesson {
-                nextButton(localized("下一节")) { moveTo(next.chapter, next.lesson) }
+                nextButton(localized("下一节")) { store.moveTo(next.chapter, lesson: next.lesson) }
             }
-        } else if route.stage < route.stages.count {
-            nextButton(localized("下一阶段")) { moveTo(route.stage + 1, 1) }
+        } else {
+            if route.topicID != nil {
+                Button(localized("记录进展")) { editingProgress = true }
+                    .disabled(busy)
+            }
+            if route.stage < route.stages.count {
+                nextButton(localized("下一阶段")) { store.moveTo(route.stage + 1) }
+            }
         }
     }
 
     private func nextButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: "chevron.forward")
-                #if os(iOS)
-                    .font(.caption.weight(.semibold))
-                #else
-                    .frame(width: 16, height: 16)
-                #endif
+            #if os(iOS)
+                Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+            #else
+                Text(label)
+            #endif
         }
-        .buttonBorderShape(.circle)
+        #if os(iOS)
+            .buttonBorderShape(.circle)
+        #endif
         .disabled(busy)
         .help(label).accessibilityLabel(label)
     }
@@ -134,7 +153,7 @@ struct PlanPosition: View {
     private func destination(_ title: String, stage: Int, lesson: Int? = nil) -> some View {
         let current = plan.route?.stage == stage && plan.route?.lesson == lesson
         return Button {
-            moveTo(stage, lesson ?? 1)
+            store.moveTo(stage, lesson: lesson ?? 1)
         } label: {
             let item = route.stages[stage - 1]
             let id = lesson.flatMap { item.lessons[$0 - 1].id } ?? item.id

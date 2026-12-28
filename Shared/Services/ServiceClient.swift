@@ -50,6 +50,16 @@ struct CompatibleAPI: Codable {
     let key: String
     let modelIDs: [String]
 
+    func matchesAddress(_ address: String) -> Bool {
+        address.trimmingCharacters(in: .whitespacesAndNewlines) == base.absoluteString
+    }
+
+    static func parseModelIDs(_ models: String) -> [String] {
+        var seen = Set<String>()
+        return models.split { $0 == "," || $0 == "，" || $0.isWhitespace }
+            .map(String.init).filter { seen.insert($0).inserted }
+    }
+
     private static func allowed(_ parts: URLComponents, host: String) -> Bool {
         #if os(macOS)
             if parts.scheme?.lowercased() == "http" {
@@ -59,18 +69,21 @@ struct CompatibleAPI: Codable {
         return parts.scheme?.lowercased() == "https"
     }
 
-    init(address: String, key: String, models: String) throws {
+    init(address: String, key: String, models: String, existing: CompatibleAPI? = nil) throws {
         guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
             let host = parts.host, !host.isEmpty, Self.allowed(parts, host: host),
             parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
             let url = parts.url
         else { throw AppError(localized("请填写不含密钥的 HTTPS 服务地址。")) }
         base = url
-        self.key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Reuse a stored key for model list edits only at the same destination.
+        if key.isBlank, let existing, existing.matchesAddress(address) {
+            self.key = existing.key
+        } else {
+            self.key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard !self.key.isEmpty else { throw AppError(localized("输入 API 密钥")) }
-        var seen = Set<String>()
-        modelIDs = models.split { $0 == "," || $0 == "，" || $0.isWhitespace }
-            .map(String.init).filter { seen.insert($0).inserted }
+        modelIDs = Self.parseModelIDs(models)
     }
 }
 
@@ -146,6 +159,8 @@ enum ServiceClient {
         case 200..<300: return
         case 401, 403: throw AppError(localized("无法访问此服务，请重新登录或检查密钥。"))
         case 429: throw AppError(localized("请求受限，请检查用量或稍后重试。"))
+        case 500, 502, 503, 504:
+            throw AppError(String(format: localized("模型服务暂时不可用（%d），请稍后重试。"), http.statusCode))
         default: throw AppError(String(format: localized("服务请求失败（%d）。"), http.statusCode))
         }
     }

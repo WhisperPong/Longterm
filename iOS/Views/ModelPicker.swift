@@ -10,29 +10,36 @@ struct ModelPicker: View {
     @State private var pending: Model?
 
     var body: some View {
-        Button {
-            search = ""
-            open = true
-        } label: {
-            HStack(spacing: 7) {
-                if let service = choice?.service {
-                    ProviderIcon(provider: service, size: 17)
-                } else {
-                    Image(systemName: "square.stack.3d.up")
+        Group {
+            if let choice {
+                Button {
+                    search = ""
+                    open = true
+                } label: {
+                    HStack(spacing: 7) {
+                        if let service = choice.service { ProviderIcon(provider: service, size: 17) }
+                        Text(choice.label).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .padding(.horizontal, 9).frame(minHeight: 44).contentShape(.rect)
                 }
-                Text(choice?.label ?? localized("选择模型")).lineLimit(1).truncationMode(.middle)
-                Image(systemName: "chevron.down").font(.caption2)
+                .accessibilityLabel(localized("选择模型"))
+                .accessibilityValue(choice.label)
+            } else {
+                Button(providers.setupTitle, systemImage: providers.models.isEmpty ? "link" : "chevron.down") {
+                    search = ""
+                    open = true
+                }
+                .buttonStyle(.glassProminent).controlSize(.large)
+                .keyboardShortcut(.return, modifiers: .command)
             }
-            .font(.subheadline).foregroundStyle(.secondary)
-            .padding(.horizontal, 9).frame(minHeight: 44).contentShape(.rect)
         }
-        .accessibilityLabel(localized("选择模型"))
-        .accessibilityValue(choice?.label ?? "")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             NavigationStack {
                 if providers.models.isEmpty {
                     addProvider
-                        .navigationTitle(localized("选择模型"))
+                        .navigationTitle(localized("连接模型"))
                         .navigationBarTitleDisplayMode(.inline)
                 } else {
                     modelList
@@ -69,23 +76,36 @@ struct ModelPicker: View {
                         providers.destination(model)))
             }
             .frame(idealWidth: 385, idealHeight: 480)
-            .presentationDetents([.medium, .large])
+            .presentationDetents(providers.models.isEmpty ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
     }
 
     private var addProvider: some View {
         List {
-            Section(localized("选择服务商以添加模型")) {
-                ForEach(Provider.allCases, id: \.self) { provider in
+            Section {
+                Button {
+                    configure(nil)
+                    if !providers.canInfer { providers.connect() }
+                } label: {
+                    HStack(spacing: 12) {
+                        ProviderIcon(provider: .codex)
+                        Text(providers.canInfer ? localized("检查设置") : localized("使用 ChatGPT 登录"))
+                        Spacer()
+                        Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section(localized("使用 API 密钥")) {
+                ForEach(Provider.apiProviders, id: \.self) { provider in
                     Button {
-                        configure(provider == .codex ? nil : provider)
+                        configure(provider)
                     } label: {
                         HStack(spacing: 12) {
                             ProviderIcon(provider: provider, size: 20)
                             Text(provider.name)
                             Spacer()
-                            Image(systemName: provider == .codex ? "arrow.up.right" : "plus")
+                            Image(systemName: providers.api.connected(provider) ? "gearshape" : "plus")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         .frame(minHeight: 36).contentShape(.rect)

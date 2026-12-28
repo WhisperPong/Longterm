@@ -8,15 +8,21 @@ final class ModelProviders: ObservableObject {
         let url: URL
     }
 
-    @Published private(set) var api = APIProviders()
+    @Published private(set) var api = APIProviders() {
+        didSet { models = catalog + api.models }
+    }
     @Published private(set) var registration = ChatGPTRegistration()
-    @Published private(set) var catalog: [Model] = []
+    @Published private(set) var catalog: [Model] = [] {
+        didSet { models = catalog + api.models }
+    }
+    // Both inputs publish changes. Combine the lists when they change, not on each keystroke.
+    private(set) var models: [Model] = []
     @Published private(set) var browser: LoginPage?
     @Published private(set) var busy = false
     @Published private(set) var allowed: [UUID: Set<String>] = [:]
     @Published var error: String?
 
-    @Published private(set) var catalogErrors: [Provider: String] = [:]
+    @Published private(set) var catalogErrors: [Provider: ModelListIssue] = [:]
     @Published private var catalogRequests: [Provider: UUID] = [:]
     private let catalogDirectory: URL
     private let fetch: APIProviders.Fetch
@@ -35,7 +41,16 @@ final class ModelProviders: ObservableObject {
 
     var connected: Bool { registration.session != nil }
     var canInfer: Bool { registration.session?.canInfer == true }
-    var models: [Model] { catalog + api.models }
+    var setupTitle: String { models.isEmpty ? localized("连接模型") : localized("选择模型") }
+    var setupHint: String {
+        if !models.isEmpty { return localized("选好模型后就能发送，输入的内容会保留。") }
+        if refreshingModels { return localized("正在获取模型…") }
+        if let error { return error }
+        if connected || !catalogErrors.isEmpty {
+            return localized("暂无可用模型，请检查服务商设置。")
+        }
+        return localized("发送前需要登录 ChatGPT 或填写 API 密钥。")
+    }
 
     func load() async {
         do {
@@ -77,14 +92,14 @@ final class ModelProviders: ObservableObject {
     func revokePermissions(for plan: UUID) { allowed[plan] = nil }
 
     func saveAPI(_ provider: Provider, address: String, key: String, models: String) throws {
-        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, provider != .codex else { throw AppError(localized("输入 API 密钥")) }
         if provider == .compatible {
-            let config = try CompatibleAPI(address: address, key: key, models: models)
+            let config = try CompatibleAPI(address: address, key: key, models: models, existing: api.compatible)
             try CredentialStore.write(config, account: provider.rawValue)
             if api.compatible?.base != config.base || api.compatible?.key != config.key { forgetModels(provider) }
             api.compatible = config
         } else {
+            let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, provider != .codex else { throw AppError(localized("输入 API 密钥")) }
             try CredentialStore.write(key, account: provider.rawValue)
             if api.keys[provider] != key { forgetModels(provider) }
             api.keys[provider] = key
@@ -216,10 +231,11 @@ final class ModelProviders: ObservableObject {
 
 extension ModelProviders {
     func restoreAPI(_ loaded: APIProviders) {
-        api = loaded
+        var restored = loaded
         for provider in Provider.apiProviders where loaded.connected(provider) {
-            api.setCatalog(cached(provider), for: provider)
+            restored.setCatalog(cached(provider), for: provider)
         }
+        api = restored
     }
 
     func isRefreshing(_ provider: Provider) -> Bool {
@@ -256,10 +272,10 @@ extension ModelProviders {
             guard catalogRequests[provider] == request else { return }
             api.setCatalog(models, for: provider)
             cache(models, for: provider)
-            if models.isEmpty { catalogErrors[provider] = localized("服务商没有返回可用的对话模型。") }
+            if models.isEmpty { catalogErrors[provider] = .empty }
         } catch {
             guard catalogRequests[provider] == request, !Task.isCancelled else { return }
-            catalogErrors[provider] = error.localizedDescription
+            catalogErrors[provider] = error as? ModelListIssue ?? .other(error.localizedDescription)
         }
     }
 

@@ -52,7 +52,8 @@ struct SyncTests {
         var phone = Workspace()
         phone.trackChanges()
         try phone.merge([JSONDecoder().decode(SyncSnapshot.self, from: data)])
-        phone.startPlan()
+        let syncedDraft = try #require(phone.library.drafts.first)
+        phone.resume(syncedDraft.id)
         #expect(phone.session.proposal == mac.session.proposal)
         #expect(phone.session.brief == start)
         #expect(phone.plan.id == mac.plan.id)
@@ -347,7 +348,7 @@ struct SyncTests {
         let english = phone.plan.id
         try mac.merge([phone.syncSnapshot()])
         try phone.merge([mac.syncSnapshot()])
-        #expect(mac.library.drafts.map { mac.library.title(forDraft: $0) } == ["Music", "English"])
+        #expect(mac.library.drafts.map(\.title) == ["Music", "English"])
         #expect(phone.library.drafts.map(\.id) == [english, music])
         let previous = mac
         mac.resume(english)

@@ -7,6 +7,58 @@ struct ProgressTests {
     private let model = Model(provider: "chatgpt", id: "mock")
     private let answer = "每一次抽样都使用当前前缀所决定的概率分布。"
 
+    @Test func renamingDoesNotCopyAnotherSessionsNextStepIntoThePrompt() throws {
+        var workspace = Workspace()
+        try workspace.addTestPlan(TestPlans.practice)
+        let id = try #require(workspace.plan.route?.topicID)
+        let original = workspace.plan.route?.next
+        workspace.saveProgress(ProgressRecord(next: "Earlier session only"), for: id)
+        let another = Model(provider: "anthropic", id: "new")
+        workspace.choose(another, carryingHistory: false)
+        var proposal = workspace.plan.editableOutline
+        proposal.name = "New name"
+        try workspace.editPlan(proposal)
+        let turn = workspace.turn(text: "Continue", model: another)
+        #expect(turn.prompt.plan?.route.next == original)
+        #expect(turn.progress.isEmpty)
+        #expect(workspace.progressRecord(for: id).next.isEmpty)
+    }
+
+    @Test func editingTheNextStepSupersedesOldGuidanceWithoutLosingProgress() throws {
+        var workspace = Workspace()
+        try workspace.addTestPlan(TestPlans.practice)
+        let id = try #require(workspace.plan.route?.topicID)
+        let original = workspace.plan.route?.next
+        workspace.saveProgress(
+            ProgressRecord(state: .inProgress, learned: "Drew a cup", next: "Repeat yesterday"), for: id)
+        let previous = workspace.progressRecord(for: id)
+        var outline = workspace.plan.editableOutline
+        #expect(outline.route.next == "Repeat yesterday")
+        outline.name = "Practice drawing"
+        try workspace.editPlan(outline)
+        #expect(workspace.plan.route?.next == original)
+        #expect(workspace.progressRecord(for: id) == previous)
+
+        outline.route.next = "Add shadows"
+        try workspace.editPlan(outline)
+        #expect(workspace.plan.nextStep == "Add shadows")
+        #expect(workspace.progressRecord(for: id).learned == "Drew a cup")
+        #expect(workspace.progressRecord(for: id).state == .inProgress)
+        workspace.move(to: 2)
+        workspace.move(to: 1)
+        #expect(workspace.plan.nextStep == "Add shadows")
+
+        var adjustment = workspace.plan.outline
+        adjustment.route.next = "Draw the handle"
+        try workspace.record(
+            AgentReply(text: "A change", proposal: adjustment),
+            for: workspace.turn(text: "Change the next step", model: model))
+        #expect(workspace.plan.nextStep == "Add shadows")
+        try workspace.confirm(#require(workspace.session.proposal))
+        #expect(workspace.plan.nextStep == "Draw the handle")
+        #expect(workspace.progressRecord(for: id).next == "Draw the handle")
+    }
+
     private func update(_ kind: ProgressUpdate.Evidence = .explanation, remaining: String = "") -> ProgressUpdate {
         ProgressUpdate(
             kind: kind, learned: "逐步生成", mastered: "能解释采样", remaining: remaining,

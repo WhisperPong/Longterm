@@ -33,3 +33,16 @@ extension View {
         font(Typography.message).tracking(0.2).lineSpacing(8)
     }
 }
+
+struct ConfirmationLabel: View {
+    let message: String
+
+    var body: some View {
+        Label {
+            Text(message).foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

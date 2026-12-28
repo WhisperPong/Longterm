@@ -29,6 +29,15 @@ struct DailyTask: Codable, Identifiable, Equatable {
 
     var endsAfterMidnight: Bool { (interval?.upperBound ?? 0) > 1440 }
 
+    func scheduling(at date: Date = .now, calendar: Calendar = .current) -> Self {
+        guard startMinute == nil else { return self }
+        let time = calendar.dateComponents([.hour, .minute], from: date)
+        let minute = (time.hour ?? 0) * 60 + (time.minute ?? 0)
+        var copy = self
+        copy.startMinute = max(0, min(1440 - duration, (minute + 14) / 15 * 15))
+        return copy
+    }
+
     static func clock(_ minute: Int) -> String {
         String(format: "%02d:%02d", minute / 60, minute % 60)
     }

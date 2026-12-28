@@ -230,7 +230,7 @@ struct CoreTests {
             if stages.count == 2 { seen = true }
         }
         if let finalFeedback {
-            let ready = localized("草案已准备好，你可以先查看，再决定是否采用。")
+            let ready = localized("我根据你的回答整理了一份草案。")
             try expect(reply.text == finalFeedback + "\n\n" + ready, "Lost feedback when drafting")
         }
         try expect(actions.isEmpty && seen && reply.brief?.ready == true, "Missing live preview or verified brief")

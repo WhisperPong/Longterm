@@ -59,6 +59,10 @@ struct Workspace: Codable {
         let branch = session.branchID
         return journal.entries.filter { $0.branchID == branch }
     }
+    var lastEntry: ChatEntry? {
+        let branch = session.branchID
+        return journal.entries.last { $0.branchID == branch }
+    }
     var draft: String {
         get { session.draft }
         set { library.current.draft = newValue }
@@ -205,7 +209,7 @@ struct Workspace: Codable {
         var result = edited.trimmed()
         result.route.brief = plan.route?.brief ?? session.brief
         result.route.identify(preserving: plan.route)
-        library.confirm(result)
+        applyOutline(result, acceptingSuggestion: true)
     }
 
     mutating func discardProposal() {
@@ -222,7 +226,25 @@ struct Workspace: Codable {
         else { throw AppError(localized("请补全目标、下一步和各阶段的内容。")) }
         var updated = proposal.trimmed()
         updated.route.identify(preserving: plan.route)
-        library.confirm(updated, acceptingSuggestion: false)
+        applyOutline(updated, acceptingSuggestion: false)
+    }
+
+    private mutating func applyOutline(_ updated: Proposal, acceptingSuggestion: Bool) {
+        var result = updated
+        if let route = plan.route, let topic = route.topicID, updated.route.topicID == topic,
+            !plan.progress[topic].next.isBlank
+        {
+            // A rename must not promote a session's suggestion into the shared outline.
+            let previous = acceptingSuggestion ? route.next : plan.nextStep
+            if updated.route.next == previous {
+                result.route.next = route.next
+            } else {
+                var record = progressRecord(for: topic)
+                record.next = updated.route.next
+                saveProgress(record, for: topic)
+            }
+        }
+        library.confirm(result, acceptingSuggestion: acceptingSuggestion)
     }
 
     mutating func move(to stage: Int, lesson: Int = 1) {

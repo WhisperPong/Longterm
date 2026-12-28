@@ -5,8 +5,8 @@ struct ModelPicker: View {
     private var models: [Model] { store.providers.models }
     private var choice: Model? { store.selectedModel }
     @Binding var settings: SettingsTab?
+    @Binding var open: Bool
     let choose: (Model) -> Void
-    @ViewState private var open = false
     @ViewState private var query = ""
     @FocusState private var searching: Bool
 
@@ -18,23 +18,27 @@ struct ModelPicker: View {
     }
 
     var body: some View {
-        Button {
-            open = true
-        } label: {
-            HStack(spacing: 7) {
-                if let choice, let provider = Provider(rawValue: choice.provider) {
-                    ProviderIcon(provider: provider, size: 16)
-                } else {
-                    Image(systemName: "square.stack.3d.up").font(.system(size: 14))
+        Group {
+            if let choice {
+                Button {
+                    open = true
+                } label: {
+                    HStack(spacing: 7) {
+                        if let provider = choice.service { ProviderIcon(provider: provider, size: 16) }
+                        Text(choice.label).font(Typography.interface).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12).frame(minHeight: 32).contentShape(.rect)
                 }
-                Text(choice?.label ?? localized("选择模型")).font(Typography.interface).lineLimit(1).truncationMode(
-                    .middle)
-                Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(.secondary)
+                .buttonStyle(.plain).help(localized("选择模型"))
+            } else {
+                Button(store.providers.setupTitle, systemImage: models.isEmpty ? "link" : "chevron.down") {
+                    open = true
+                }
+                .buttonStyle(.glassProminent).controlSize(.large).fixedSize()
+                .keyboardShortcut(.return, modifiers: .command)
             }
-            .padding(.horizontal, 12).frame(minHeight: 32).contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .help(localized("选择模型"))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 if let warning = store.providers.error {
@@ -47,11 +51,16 @@ struct ModelPicker: View {
                     Divider()
                 }
                 if models.isEmpty {
-                    Text(localized("选择服务商以添加模型")).font(Typography.caption).foregroundStyle(.secondary).padding(8)
-                    if !store.providers.connected {
+                    if store.providers.canInfer {
+                        Button(localized("检查 ChatGPT 设置"), systemImage: "person.crop.circle") {
+                            open = false
+                            settings = .providers(nil)
+                        }.buttonStyle(SidebarStyle(selected: false))
+                    } else {
                         codexLogin
-                        Divider()
                     }
+                    Divider()
+                    Text(localized("使用 API 密钥")).font(Typography.caption).foregroundStyle(.secondary).padding(8)
                     ForEach(Provider.apiProviders, id: \.self) { provider in
                         Button {
                             open = false
@@ -61,7 +70,11 @@ struct ModelPicker: View {
                                 ProviderIcon(provider: provider, size: 17)
                                 Text(provider.name)
                                 Spacer()
-                                Image(systemName: "plus").foregroundStyle(.secondary)
+                                if store.providers.api.connected(provider) {
+                                    Text(localized("检查设置")).font(Typography.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Image(systemName: "plus").foregroundStyle(.secondary)
+                                }
                             }
                         }
                         .buttonStyle(SidebarStyle(selected: false))
@@ -105,7 +118,7 @@ struct ModelPicker: View {
                         }
                     }.frame(height: 255)
                     Divider()
-                    if !store.providers.connected { codexLogin }
+                    if !store.providers.canInfer { codexLogin }
                     Button(localized("管理服务商…")) {
                         open = false
                         settings = .providers(nil)
@@ -127,9 +140,8 @@ struct ModelPicker: View {
         } label: {
             HStack(spacing: 9) {
                 ProviderIcon(provider: .codex, size: 18)
-                Text(Provider.codex.name)
+                Text(localized("使用 ChatGPT 登录"))
                 Spacer()
-                Text(localized("登录")).foregroundStyle(.secondary)
                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
             }
         }

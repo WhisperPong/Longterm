@@ -25,7 +25,7 @@ struct PlanDetails: View {
                 if let draft {
                     outline(draft, preview: true)
                 } else if !store.plan.isDraft {
-                    outline(store.plan.outline, preview: false)
+                    outline(store.plan.editableOutline, preview: false)
                 }
                 if let brief = store.workspace.session.brief ?? store.plan.route?.brief {
                     Section(localized("了解起点")) {
@@ -38,7 +38,7 @@ struct PlanDetails: View {
                         detail(localized("判断依据"), brief.evidence)
                     }
                 }
-                let sessions = store.library.sessions.filter { $0.planID == store.plan.id }
+                let sessions = store.library.currentPlanSessions
                 if sessions.count > 1 {
                     Section(localized("历史记录")) {
                         ForEach(sessions) { session in
@@ -83,14 +83,14 @@ struct PlanDetails: View {
                     HStack(spacing: 12) {
                         Button(localized("编辑")) { editing = true }.buttonStyle(.glass)
                         Button(store.plan.isDraft ? localized("确认创建") : localized("采用修改")) {
-                            accept(draft)
+                            store.confirm(draft)
                         }.buttonStyle(.glassProminent)
                     }
                     .controlSize(.large).disabled(store.busy).padding()
                 }
             }
             .sheet(isPresented: $editing) {
-                ProposalEditor(proposal: draft ?? store.plan.outline, isDraft: draft != nil)
+                ProposalEditor(proposal: draft ?? store.plan.editableOutline, isDraft: draft != nil)
                     .deferSyncWhileEditing()
             }
             .sheet(isPresented: $memory) {
@@ -121,7 +121,12 @@ struct PlanDetails: View {
             Text(route.goal).foregroundStyle(.secondary).lineSpacing(4)
             detail(localized("下一步"), route.next)
         } footer: {
-            if preview { Text(localized("草案可修改，确认后才会创建。")) }
+            if preview {
+                Text(
+                    store.plan.isDraft
+                        ? localized("可以在对话里提出修改。确认创建后，第一步会出现在「今日」。")
+                        : localized("草案可修改，确认后才会创建。"))
+            }
         }
         RouteStages(
             route: .constant(route), editing: false, plan: preview ? nil : store.plan,
@@ -144,9 +149,6 @@ struct PlanDetails: View {
         }
     }
 
-    private func accept(_ proposal: Proposal) {
-        if store.update({ try $0.confirm(proposal) }) { store.showDetails = false }
-    }
 }
 
 private struct ProposalEditor: View {

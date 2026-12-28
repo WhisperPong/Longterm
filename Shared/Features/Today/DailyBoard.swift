@@ -3,76 +3,23 @@ import SwiftUI
 struct DailyBoard: View {
     let date: Date
     let plans: [Plan]
+    let drafts: [Library.Draft]
     @Binding var schedule: DailySchedule
-    let newPlan: () -> Void
+    let newPlan: (String) -> Void
     let open: (Plan, Bool) -> Void
     @Environment(\.locale) private var locale
     @ViewState private var editing: DailyTask?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 24) {
                 header
-                DayRuler(date: date, schedule: schedule, plans: plans) { minute in
-                    guard let first = plans.first else { return }
-                    var task =
-                        schedule.ordered.first { $0.startMinute == nil && !$0.done }
-                        ?? DailyTask(planID: first.id)
-                    task.startMinute = minute
-                    editing = task
-                } edit: { task in
-                    editing = task
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(localized("今日安排")).font(Typography.section)
-                        Spacer()
-                        if !schedule.tasks.isEmpty {
-                            Menu {
-                                Picker(localized("排序"), selection: $schedule.order) {
-                                    ForEach(DailySchedule.Order.allCases, id: \.self) { order in
-                                        Text(order.label).tag(order)
-                                    }
-                                }.pickerStyle(.inline).labelsHidden()
-                            } label: {
-                                HStack(spacing: 7) {
-                                    Image(systemName: "arrow.up.arrow.down")
-                                    Text(schedule.order.label)
-                                    Image(systemName: "chevron.down").font(.caption)
-                                }.frame(minHeight: 32).contentShape(.rect)
-                            }
-                            .menuIndicator(.hidden).buttonStyle(.plain).foregroundStyle(.secondary)
-                        }
-                    }
-                    if schedule.tasks.isEmpty {
-                        VStack(spacing: 18) {
-                            Button(action: newPlan) {
-                                Label(localized("新建计划"), systemImage: "plus")
-                                    .labelStyle(.titleAndIcon)
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                            }
-                            .buttonStyle(.glass).controlSize(.large)
-                            if !plans.isEmpty {
-                                Button(localized("从计划中添加安排"), action: add)
-                                    .foregroundStyle(.secondary).buttonStyle(.plain)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 190)
-                    } else {
-                        let rows = schedule.ordered
-                        VStack(spacing: 0) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, task in
-                                if let plan = plans.first(where: { $0.id == task.planID }) {
-                                    if index > 0 { Divider().padding(.leading, 48) }
-                                    ScheduleRow(
-                                        task: task, plan: plan, index: index, schedule: $schedule,
-                                        open: { open(plan, $0) })
-                                }
-                            }
-                        }
-                        .background(.background.opacity(0.75), in: .rect(cornerRadius: 18))
-                        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.07)) }
-                    }
+                if let first = plans.first {
+                    sessions
+                    if !schedule.tasks.isEmpty { timeline(first) }
+                    if !drafts.isEmpty { draftList }
+                } else {
+                    beforeFirstPlan
                 }
             }
             .frame(maxWidth: 810, alignment: .leading)
@@ -80,6 +27,124 @@ struct DailyBoard: View {
             .frame(maxWidth: .infinity)
         }
         .clipped()
+    }
+
+    @ViewBuilder private func timeline(_ first: Plan) -> some View {
+        let ruler = DayRuler(date: date, schedule: schedule, plans: plans) { minute in
+            var task =
+                schedule.ordered.first { $0.startMinute == nil && !$0.done }
+                ?? DailyTask(planID: first.id)
+            task.startMinute = minute
+            editing = task
+        } edit: { task in
+            editing = task
+        }
+        if schedule.tasks.contains(where: { $0.startMinute != nil }) {
+            ruler
+        } else {
+            DisclosureGroup(localized("用时间轴安排时间")) { ruler.padding(.top, 8) }
+                .font(Typography.interface).foregroundStyle(.secondary)
+        }
+    }
+
+    private var beforeFirstPlan: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if drafts.isEmpty {
+                Text(localized("从第一个计划开始")).font(Typography.panelTitle)
+                Text(localized("写下你想学或想做的事。确认计划后，下一步就会出现在这里。"))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(localized("新建计划"), systemImage: "plus") { newPlan("") }
+                    .buttonStyle(.glassProminent).controlSize(.large)
+            } else {
+                draftList
+                Button(localized("新建计划"), systemImage: "plus") { newPlan("") }
+                    .buttonStyle(.glass).controlSize(.large)
+            }
+        }
+        .frame(maxWidth: 620, alignment: .leading)
+    }
+
+    private var draftList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(localized("继续准备计划")).font(Typography.panelTitle)
+            Text(localized("接着聊或查看草案。确认创建后，下一步才会加入今日安排。"))
+                .font(Typography.interface).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false, vertical: true)
+            ForEach(drafts) { draft in
+                Button {
+                    open(draft.plan, false)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: draft.hasProposal ? "doc.text" : "square.and.pencil").foregroundStyle(
+                            .teal)
+                        Text(draft.title).lineLimit(2).multilineTextAlignment(.leading)
+                        Spacer()
+                        Text(draft.hasProposal ? localized("查看草案") : localized("继续对话"))
+                            .font(Typography.caption).fixedSize().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(16).background(.background.opacity(0.8), in: .rect(cornerRadius: 14))
+                    .settingsGroup().contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var sessions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(localized("今日安排")).font(Typography.panelTitle.weight(.medium))
+                Spacer()
+                if !schedule.tasks.isEmpty {
+                    Menu {
+                        Picker(localized("排序"), selection: $schedule.order) {
+                            ForEach(DailySchedule.Order.allCases, id: \.self) { order in
+                                Text(order.label).tag(order)
+                            }
+                        }.pickerStyle(.inline).labelsHidden()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "arrow.up.arrow.down")
+                            Text(schedule.order.label)
+                            Image(systemName: "chevron.down").font(.caption)
+                        }.frame(minHeight: 32).contentShape(.rect)
+                    }
+                    .menuIndicator(.hidden).buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+            }
+            if schedule.tasks.isEmpty {
+                VStack(spacing: 18) {
+                    Button(localized("从计划中添加安排"), systemImage: "plus", action: add)
+                        .buttonStyle(.glass).controlSize(.large)
+                    Button(localized("新建计划")) { newPlan("") }
+                        .foregroundStyle(.secondary).buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, minHeight: 190)
+            } else {
+                let byID = Dictionary(plans.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let rows = schedule.ordered
+                Text(
+                    rows.allSatisfy(\.done)
+                        ? localized("今天的安排都完成了。明天可以从计划的当前位置继续。")
+                        : localized("这里是各个计划的下一步。可以直接开始，也可以先安排时间。")
+                )
+                .font(Typography.interface).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, task in
+                        if let plan = byID[task.planID] {
+                            if index > 0 { Divider().padding(.leading, 48) }
+                            ScheduleRow(
+                                task: task, plan: plan, index: index, schedule: $schedule,
+                                open: { open(plan, $0) })
+                        }
+                    }
+                }
+                .background(.background.opacity(0.75), in: .rect(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.07)) }
+            }
+        }
     }
 
     #if os(iOS)
@@ -92,12 +157,20 @@ struct DailyBoard: View {
     private var header: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 9) {
-                Text(localized("今日")).font(Typography.welcome)
+                HStack(spacing: 16) {
+                    Text(localized("今日")).font(Typography.welcome.weight(.medium))
+                    #if os(macOS)
+                        WalkthroughButton(useExample: newPlan)
+                    #endif
+                }
                 HStack(spacing: 7) {
                     Image(systemName: "sun.max.fill").foregroundStyle(.orange).accessibilityHidden(true)
                     Text(date, format: .dateTime.month(.wide).day().weekday(.wide).locale(locale))
                         .foregroundStyle(.secondary)
                 }
+                #if os(iOS)
+                    WalkthroughButton(useExample: newPlan)
+                #endif
             }
             Spacer()
             if !plans.isEmpty {
@@ -128,7 +201,7 @@ private struct ScheduleRow: View {
     let index: Int
     @Binding var schedule: DailySchedule
     let open: (Bool) -> Void
-    @ViewState private var editing = false
+    @ViewState private var editing: DailyTask?
     @ViewState private var targeted = false
 
     var body: some View {
@@ -155,10 +228,7 @@ private struct ScheduleRow: View {
                     PlanSymbol(plan: plan)
                     Text(plan.name).lineLimit(1)
                     Spacer(minLength: 0)
-                    if task.done {
-                        Label(localized("今日已完成"), systemImage: "checkmark.circle.fill")
-                            .font(Typography.caption).foregroundStyle(.teal).fixedSize()
-                    }
+                    completion
                     actions
                 }
                 .foregroundStyle(.secondary).font(Typography.interface)
@@ -169,16 +239,16 @@ private struct ScheduleRow: View {
                         .font(Typography.panelTitle).fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.plain)
-                if let route = plan.route, task.title.isEmpty, !task.done {
-                    let description = route.next.isEmpty ? route.goal : route.next
-                    if !description.isEmpty {
-                        Text(description).messageTypography().foregroundStyle(Color.primary.opacity(0.76))
-                            .lineLimit(4).help(description)
+                if task.title.isEmpty, !task.done {
+                    let step = plan.nextStep
+                    if !step.isBlank {
+                        Text(step).messageTypography().foregroundStyle(Color.primary.opacity(0.76))
+                            .lineLimit(4).help(step)
                     }
                 }
                 sessionControls
-                    .popover(isPresented: $editing) {
-                        TaskEditor(task: task, plans: [plan], schedule: $schedule)
+                    .popover(item: $editing) { item in
+                        TaskEditor(task: item, plans: [plan], schedule: $schedule)
                     }
                     .padding(.top, 6)
             }
@@ -190,6 +260,11 @@ private struct ScheduleRow: View {
             guard let value = items.first, let id = UUID(uuidString: value) else { return }
             schedule.move(id, to: task.id)
         }
+    }
+
+    private var continueTitle: String {
+        if task.done { return localized("查看计划") }
+        return plan.route?.isCourse == true ? localized("继续学习") : localized("继续实践")
     }
 
     @ViewBuilder private var sessionControls: some View {
@@ -227,10 +302,10 @@ private struct ScheduleRow: View {
                 Button {
                     open(false)
                 } label: {
-                    Label(localized("继续"), systemImage: "arrow.right")
+                    Label(continueTitle, systemImage: "arrow.right")
                         .labelStyle(.titleAndIcon).padding(.horizontal, 3)
                 }
-                .buttonStyle(.glass).controlSize(.large).fixedSize()
+                .buttonStyle(.glassProminent).controlSize(.large).fixedSize()
             }
         #endif
     }
@@ -241,18 +316,18 @@ private struct ScheduleRow: View {
                 open(false)
             } label: {
                 HStack(spacing: 5) {
-                    Text(localized("继续"))
+                    Text(continueTitle)
                     Image(systemName: "arrow.right").font(.caption)
                 }
             }
             .buttonStyle(CompactGlassButtonStyle()).fixedSize()
-            .accessibilityLabel(localized("继续"))
+            .accessibilityLabel(continueTitle)
         }
     #endif
 
     private var timeButton: some View {
         Button {
-            editing = true
+            editing = task.scheduling()
         } label: {
             Label(
                 task.timeLabel,
@@ -298,14 +373,32 @@ private struct ScheduleRow: View {
         #endif
     }
 
+    private var completion: some View {
+        let action = task.done ? localized("恢复今日安排") : localized("标记今日完成")
+        return Button(action: toggleCompletion) {
+            HStack(spacing: 5) {
+                Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
+                    .font(.body)
+                Text(task.done ? localized("今日已完成") : localized("完成今日"))
+                    .font(Typography.caption)
+            }
+            .foregroundStyle(task.done ? Color.teal : .secondary)
+            .frame(minHeight: controlHeight).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(action)
+        .help(localized("只更改今天的安排，不影响计划进度。"))
+    }
+
+    private func toggleCompletion() {
+        var revised = task
+        revised.toggleCompletion(in: plan)
+        schedule.save(revised)
+    }
+
     private var actions: some View {
         Menu {
-            Button(localized("编辑安排")) { editing = true }
-            Button(task.done ? localized("恢复今日安排") : localized("标记今日完成")) {
-                var revised = task
-                revised.toggleCompletion(in: plan)
-                schedule.save(revised)
-            }
+            Button(localized("编辑安排")) { editing = task }
+            Button(task.done ? localized("恢复今日安排") : localized("标记今日完成"), action: toggleCompletion)
             if schedule.tasks.count > 1 {
                 Divider()
                 if index > 0 { moveButton("移到首位", to: 0) }

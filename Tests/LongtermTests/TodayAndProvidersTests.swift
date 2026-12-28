@@ -17,6 +17,7 @@ extension CoreTests {
         let practice = workspace.plan
         workspace.startPlan()
         workspace.draft = "unfinished"
+        let draftID = workspace.plan.id
         var schedule = workspace.library.schedule(for: today)
         try expect(schedule.ordered.map(\.planID) == [course.id, practice.id], "Missing current steps")
         var first = schedule.tasks[0]
@@ -33,7 +34,9 @@ extension CoreTests {
         workspace.resume(course.id)
         workspace.move(to: 1, lesson: 2)
         workspace.startPlan()
-        try expect(workspace.draft == "unfinished", "New plan did not resume the draft")
+        try expect(workspace.plan.id != draftID && workspace.draft.isEmpty, "New plan reused an occupied draft")
+        workspace.resume(draftID)
+        try expect(workspace.draft == "unfinished", "Returning to a draft lost its input")
         try workspace.save(file)
         workspace = try Workspace.load(file)
         let restored = workspace.library.schedule(for: today)

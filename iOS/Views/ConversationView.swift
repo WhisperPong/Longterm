@@ -3,12 +3,12 @@ import SwiftUI
 struct ConversationView: View {
     @EnvironmentObject private var store: ChatStore
     @EnvironmentObject private var providers: ModelProviders
+    @Binding var choosingModel: Bool
     let manage: (Provider?) -> Void
     @Environment(\.verticalSizeClass) private var heightClass
     @FocusState private var focused: Bool
     @State private var recording = false
     @State private var follow = true
-    @State private var choosingModel = false
 
     private var model: Model? { store.selectedModel }
     private var session: PlanSession { store.workspace.session }
@@ -16,27 +16,19 @@ struct ConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !store.plan.isDraft && !(focused && heightClass == .compact) {
-                PlanPosition(
-                    plan: store.plan, busy: store.busy || session.proposal != nil,
-                    canExplainLesson: !store.busy && !providers.busy && session.proposal == nil
-                        && store.draft.isBlank,
-                    explainLesson: {
-                        if let text = store.plan.route?.explanationRequest { send(text) }
-                    },
-                    startActivity: { activity in
-                        focused = false
-                        guard model != nil else { return selectModel() }
-                        store.startActivity(activity)
-                    },
-                    moveTo: { stage, lesson in
-                        store.update { $0.move(to: stage, lesson: lesson) }
-                    }
-                )
-                .padding(.horizontal, 20).padding(.top, 8)
-                .frame(maxWidth: 740)
+                PlanPosition(choosingModel: $choosingModel, dismissKeyboard: { focused = false })
+                    .padding(.horizontal, 20).padding(.top, 8)
+                    .frame(maxWidth: 740)
             }
-            if store.plan.isDraft && entries.isEmpty && !store.busy {
-                welcome
+            if !store.hasTranscript {
+                if store.plan.isDraft {
+                    welcome
+                } else {
+                    ScrollView {
+                        PlanStarter(course: store.plan.route?.isCourse == true)
+                            .padding(.top, 42).frame(maxWidth: .infinity)
+                    }.scrollDismissesKeyboard(.interactively)
+                }
             } else {
                 conversation
             }
@@ -48,21 +40,11 @@ struct ConversationView: View {
 
     private var welcome: some View {
         ScrollView {
-            VStack(spacing: 18) {
-                Image(systemName: "leaf")
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(Color.sprig)
-                    .accessibilityHidden(true)
-                Text(localized("想把什么事做下去？"))
-                    .font(.title2.weight(.medium))
-                Text(localized("说说想做到什么。我们会从你的实际起点，一起理出第一步。"))
-                    .font(.body).lineSpacing(5)
-                    .foregroundStyle(.secondary).frame(maxWidth: 320)
-            }
-            .padding(24).multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical) { size, _ in max(size * 0.85, 310) }
-        }.scrollDismissesKeyboard(.interactively)
+            PlanWelcome(insert: compose).padding(24)
+                .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var conversation: some View {
@@ -73,6 +55,8 @@ struct ConversationView: View {
                     if let reply = store.liveReply {
                         UserMessage(text: reply.question.text)
                         LiveReplyView(reply: reply)
+                    } else if let confirmation = store.confirmation {
+                        ConfirmationLabel(message: confirmation).font(Typography.interface)
                     } else if session.proposal != nil {
                         Button(localized("查看草案"), systemImage: "doc.text.magnifyingglass") {
                             store.showDetails = true
@@ -92,7 +76,10 @@ struct ConversationView: View {
             .onChange(of: store.liveReply?.question.id) {
                 if store.liveReply != nil || follow { reader.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: entries.last?.id) { reader.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: store.workspace.lastEntry?.id) { reader.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: store.confirmation) {
+                if store.confirmation != nil { reader.scrollTo("bottom", anchor: .bottom) }
+            }
             .onChange(of: store.plan.route?.position) { reader.scrollTo("bottom", anchor: .bottom) }
             .overlay(alignment: .bottom) {
                 if !follow {
@@ -114,7 +101,8 @@ struct ConversationView: View {
                 }
                 if brief.ready {
                     Button(localized("生成计划草案"), systemImage: "doc.text") {
-                        if model != nil { store.generatePlan() } else { selectModel() }
+                        focused = false
+                        if model != nil { store.generatePlan() } else { choosingModel = true }
                     }.disabled(!store.draft.isBlank)
                 }
             }
@@ -123,16 +111,12 @@ struct ConversationView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 9) {
-            TextField(
-                store.plan.isDraft ? localized("说说你想做的事…") : localized("提问、记录进展，或调整方向…"),
-                text: Binding(get: { store.replying == session.id ? "" : store.draft }, set: { store.draft = $0 }),
-                axis: .vertical
-            )
-            .textFieldStyle(.plain)
-            .lineLimit(1...6)
-            .focused($focused)
-            .disabled(store.busy)
-            .padding(.horizontal, 10).padding(.top, 9)
+            TextField(store.composerPlaceholder, text: store.composerText, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .focused($focused)
+                .disabled(store.busy)
+                .padding(.horizontal, 10).padding(.top, 9)
             HStack(spacing: 8) {
                 if !store.plan.isDraft {
                     Button(localized("记一笔"), systemImage: "square.and.pencil") { recording = true }
@@ -144,16 +128,21 @@ struct ConversationView: View {
                 if store.replying == session.id {
                     Button(localized("停止生成"), systemImage: "stop.fill") { store.stop() }
                         .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
-                } else {
-                    Button(localized("发送"), systemImage: "arrow.up") { send(store.draft) }
-                        .font(.body.weight(.semibold)).labelStyle(.iconOnly)
-                        .buttonStyle(.glassProminent).controlSize(.large)
-                        .disabled(store.draft.isBlank || providers.busy || store.busy)
-                        .keyboardShortcut(.return, modifiers: .command)
+                } else if model != nil {
+                    Button(localized("发送"), systemImage: "arrow.up") {
+                        focused = false
+                        store.send()
+                    }
+                    .font(.body.weight(.semibold)).labelStyle(.iconOnly)
+                    .buttonStyle(.glassProminent).controlSize(.large)
+                    .disabled(!store.canSend)
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
             }
-            .foregroundStyle(.primary)
-            if model?.provider == "chatgpt" {
+            if model == nil {
+                Text(providers.setupHint).foregroundStyle(.secondary).font(.caption)
+                    .padding(.horizontal, 10).padding(.bottom, 4)
+            } else if model?.service == .codex {
                 Link(destination: ServiceClient.usage) {
                     HStack(spacing: 4) {
                         Text(localized("正在使用 ChatGPT 额度"))
@@ -178,15 +167,6 @@ struct ConversationView: View {
         focused = true
     }
 
-    private func selectModel() {
-        if providers.models.isEmpty { manage(nil) } else { choosingModel = true }
-    }
-
-    private func send(_ message: String) {
-        focused = false
-        guard model != nil else { return selectModel() }
-        store.request(message)
-    }
 }
 
 private struct UserMessage: View {

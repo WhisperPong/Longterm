@@ -120,11 +120,7 @@ struct TaskEditor: View {
     private var scheduled: Binding<Bool> {
         Binding(
             get: { task.startMinute != nil },
-            set: { enabled in
-                let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
-                let minutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
-                task.startMinute = enabled ? min(1440 - task.duration, (minutes + 14) / 15 * 15) : nil
-            })
+            set: { enabled in task.startMinute = enabled ? task.scheduling().startMinute : nil })
     }
 
     private var startTime: Binding<Date> {

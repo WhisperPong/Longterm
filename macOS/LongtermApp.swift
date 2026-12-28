@@ -2,11 +2,17 @@ import SwiftUI
 
 @main
 struct LongtermApp: App {
-    @ViewState private var page: Page = .today
+    @ViewState private var page: Page
     @ViewState private var settings: SettingsTab?
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("language") private var language = AppLanguage.chinese
-    @StateObject private var store = ChatStore()
+    @StateObject private var store: ChatStore
+
+    init() {
+        let store = ChatStore()
+        _store = StateObject(wrappedValue: store)
+        _page = ViewState(initialValue: store.library.isEmpty ? .plan : .today)
+    }
 
     var body: some Scene {
         Window(Bundle.appName, id: "main") {
@@ -38,7 +44,7 @@ struct LongtermApp: App {
             CommandGroup(replacing: .newItem) {
                 Button(language.string("新建计划")) {
                     settings = nil
-                    store.startPlan()
+                    guard store.startPlan() else { return }
                     page = .plan
                 }.keyboardShortcut("n")
                 Button(language.string("今日")) {

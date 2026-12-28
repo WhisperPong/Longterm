@@ -14,23 +14,36 @@ import SwiftUI
 #endif
 
 struct ProviderSettings: View {
-    @State var provider: Provider
+    @State private var provider: Provider
+    private let returnToChat: ((Provider) -> Void)?
+    private let configuringAPI: Bool
     @EnvironmentObject private var providers: ModelProviders
     @EnvironmentObject private var store: ChatStore
 
+    init(provider: Provider?, preferred: Provider, returnToChat: ((Provider) -> Void)? = nil) {
+        _provider = State(initialValue: provider ?? preferred)
+        self.returnToChat = returnToChat
+        configuringAPI = provider != nil && returnToChat != nil
+    }
+
     var body: some View {
-        SettingsPage(title: localized("模型服务商")) {
-            SettingsSection(title: localized("账号")) {
-                SettingRow(title: Provider.codex.name, detail: accountDetail, icon: .codex) {
-                    accountActions
-                }
-                .disabled(store.busy)
-                if let error = providers.error {
-                    Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+        SettingsPage(title: configuringAPI ? localized("连接模型") : localized("模型服务商")) {
+            if !configuringAPI {
+                SettingsSection(title: localized("账号")) {
+                    SettingRow(title: Provider.codex.name, detail: accountDetail, icon: .codex) {
+                        accountActions
+                    }
+                    .disabled(store.busy)
+                    if let error = providers.error {
+                        Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                    if let returnToChat, providers.canInfer, !providers.catalog.isEmpty {
+                        ContinueWithProvider(provider: .codex, action: returnToChat)
+                    }
                 }
             }
             SettingsSection(title: localized("API 密钥")) {
-                SettingRow(title: localized("服务商"), detail: localized("可接入多个服务商，在输入框下方切换模型。")) {
+                SettingRow(title: localized("服务商"), detail: localized("已有 API 密钥时，选择对应的服务商即可，无需再登录 ChatGPT。")) {
                     SettingMenu(value: provider.name, icon: provider) {
                         ForEach(Provider.apiProviders, id: \.self) { item in
                             Button {
@@ -47,7 +60,7 @@ struct ProviderSettings: View {
                     }
                 }
                 Divider()
-                APIEditor(provider: provider)
+                APIEditor(provider: provider, returnToChat: returnToChat)
                     .id(provider)
                     .disabled(store.busy)
             }
@@ -123,18 +136,48 @@ struct ProviderSettings: View {
     }
 }
 
+private struct ContinueWithProvider: View {
+    let provider: Provider
+    let action: (Provider) -> Void
+    @EnvironmentObject private var store: ChatStore
+
+    var body: some View {
+        let selected = store.selectedModel?.service == provider
+        Button {
+            action(provider)
+        } label: {
+            Label(selected ? localized("返回对话") : localized("返回并选择模型"), systemImage: "arrow.left")
+                .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(.glassProminent).controlSize(.large)
+        .frame(maxWidth: .infinity, alignment: .trailing).padding(.vertical, 6)
+    }
+}
+
 private struct APIEditor: View {
     let provider: Provider
+    let returnToChat: ((Provider) -> Void)?
     @EnvironmentObject private var providers: ModelProviders
     @State private var address = ""
     @State private var key = ""
     @State private var models = ""
     @State private var error: String?
     @State private var remove = false
+    @State private var saved = false
     @FocusState private var editing: Bool
 
     private var connected: Bool { providers.api.connected(provider) }
-    private var invalid: Bool { key.isBlank || (provider == .compatible && address.isBlank) }
+    private var savedConfig: CompatibleAPI? { provider == .compatible ? providers.api.compatible : nil }
+    private var changedAddress: Bool { savedConfig?.matchesAddress(address) == false }
+    private var changedModels: Bool {
+        guard let savedConfig else { return false }
+        return savedConfig.modelIDs != CompatibleAPI.parseModelIDs(models)
+    }
+    private var invalid: Bool {
+        if provider == .compatible && address.isBlank { return true }
+        return key.isBlank && (changedAddress || !changedModels)
+    }
+    private var count: Int { providers.models.filter { $0.service == provider }.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -153,18 +196,34 @@ private struct APIEditor: View {
                 }
                 Divider()
             }
-            SettingRow(title: localized("API 密钥"), detail: localized("密钥仅保存在本机钥匙串中。")) {
+            SettingRow(
+                title: localized("API 密钥"),
+                detail: changedAddress ? localized("更换服务地址后，请重新输入密钥。") : localized("密钥仅保存在本机钥匙串中。")
+            ) {
                 SecureField(connected ? localized("输入新密钥") : localized("输入 API 密钥"), text: $key)
                     .apiField(localized("API 密钥"))
             }
             if let error { Text(error).foregroundStyle(.red).font(.footnote).padding(.bottom, 10) }
-            if let message = providers.catalogErrors[provider], connected {
-                Text(message).font(Typography.caption).foregroundStyle(.orange).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+            let issue = providers.catalogErrors[provider]
+            if saved && connected && key.isEmpty && !changedAddress && !changedModels && issue != .accessDenied {
+                ConfirmationLabel(message: localized("已保存到本机"))
+                    .font(Typography.caption).padding(.vertical, 4)
+            }
+            if let issue, connected, !changedAddress && key.isEmpty {
+                Label {
+                    Text(issue.localizedDescription).textSelection(.enabled)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+                .font(Typography.caption)
+                .fixedSize(horizontal: false, vertical: true)
+                if provider == .compatible && count == 0 && issue.suggestsManualIDs {
+                    Text(localized("如果服务不提供模型列表，可在上方填写模型 ID，再点保存。"))
+                        .font(Typography.caption).foregroundStyle(.secondary).padding(.top, 4)
+                }
             }
             HStack(spacing: 14) {
                 if connected {
-                    let count = providers.models.filter { $0.provider == provider.rawValue }.count
                     HStack(spacing: 8) {
                         if providers.isRefreshing(provider) {
                             ProgressView().controlSize(.small)
@@ -176,8 +235,15 @@ private struct APIEditor: View {
                             .labelStyle(.iconOnly).buttonStyle(.plain).help(localized("刷新模型"))
                             .frame(minWidth: 30, minHeight: 40)
                         }
-                        Text(count == 1 ? localized("1 个模型") : String(format: localized("%d 个模型"), count))
-                            .font(.footnote).foregroundStyle(.secondary)
+                        if providers.isRefreshing(provider) {
+                            Text(localized("正在获取模型…")).font(.footnote).foregroundStyle(.secondary)
+                        } else if issue != nil && count > 0 {
+                            Text(String(format: localized("本机列表 · %d 个模型"), count))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text(count == 1 ? localized("1 个模型") : String(format: localized("%d 个模型"), count))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
@@ -185,20 +251,20 @@ private struct APIEditor: View {
                     Button(localized("移除密钥"), role: .destructive) { remove = true }.frame(minHeight: 44)
                 }
                 Button(localized("保存"), action: save)
-                    .buttonStyle(.glass).controlSize(.large).disabled(invalid)
+                    .buttonStyle(.glassProminent).controlSize(.large).disabled(invalid)
                     .keyboardShortcut("s")
             }.padding(.top, 12)
+            if let returnToChat, connected, count > 0, issue != .accessDenied, !providers.isRefreshing(provider),
+                key.isEmpty, !changedAddress, !changedModels
+            {
+                ContinueWithProvider(provider: provider, action: returnToChat)
+            }
         }
         #if os(iOS)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
         #endif
         .focused($editing)
-        .onAppear {
-            if provider == .compatible, let saved = providers.api.compatible {
-                address = saved.base.absoluteString
-                models = saved.modelIDs.joined(separator: ", ")
-            }
-        }
+        .onAppear(perform: showSavedConfiguration)
         .confirmationDialog(localized("移除此服务商和本机密钥？"), isPresented: $remove, titleVisibility: .visible) {
             Button(localized("移除"), role: .destructive) {
                 do {
@@ -206,16 +272,25 @@ private struct APIEditor: View {
                     address = ""
                     models = ""
                     key = ""
+                    saved = false
                     error = nil
                 } catch { self.error = error.localizedDescription }
             }
         }
     }
 
+    private func showSavedConfiguration() {
+        guard let savedConfig else { return }
+        address = savedConfig.base.absoluteString
+        models = savedConfig.modelIDs.joined(separator: ", ")
+    }
+
     private func save() {
         do {
             try providers.saveAPI(provider, address: address, key: key, models: models)
+            showSavedConfiguration()
             key = ""
+            saved = true
             error = nil
             editing = false
         } catch { self.error = error.localizedDescription }

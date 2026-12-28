@@ -110,6 +110,21 @@ struct ProgressArchive: Codable, Equatable {
 extension Plan {
     var progress: ProgressArchive { archive ?? ProgressArchive() }
 
+    var nextStep: String {
+        guard let route else { return "" }
+        let suggestion = progress[route.topicID].next
+        if !suggestion.isBlank { return suggestion }
+        return route.next.isBlank ? route.goal : route.next
+    }
+
+    // The local editor starts from the same step as Today. Agent prompts keep
+    // the saved outline and obtain progress from their own session separately.
+    var editableOutline: Proposal {
+        var proposal = outline
+        proposal.route.next = nextStep
+        return proposal
+    }
+
     var completion: ProgressCount {
         guard let route else { return ProgressCount(completed: 0, total: 0) }
         let totals = route.stages.map { progress.count($0, course: route.isCourse) }

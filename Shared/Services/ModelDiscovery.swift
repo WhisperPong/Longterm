@@ -121,10 +121,34 @@ extension APIProviders {
     }
 }
 
+enum ModelListIssue: LocalizedError, Equatable {
+    case accessDenied, unavailable, empty
+    case other(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .accessDenied: localized("服务商拒绝读取模型列表。请检查 API 密钥和账号权限。")
+        case .unavailable: localized("找不到模型列表，请检查服务地址。")
+        case .empty: localized("服务商没有返回可用的对话模型。")
+        case .other(let reason): reason
+        }
+    }
+
+    var suggestsManualIDs: Bool { self == .unavailable || self == .empty }
+}
+
 extension ServiceClient {
+    static func checkCatalog(_ response: URLResponse) throws {
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 401, 403: throw ModelListIssue.accessDenied
+        case 404, 405, 501: throw ModelListIssue.unavailable
+        default: try check(response)
+        }
+    }
+
     static func fetchCatalog(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request)
-        try check(response)
+        try checkCatalog(response)
         return data
     }
 }

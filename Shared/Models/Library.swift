@@ -235,6 +235,20 @@ struct PlanSession: Identifiable, Codable {
     var branchID: UUID? { omitPreviousHistory == true ? id : nil }
 
     var readyToDraft: Bool { proposal == nil && brief?.ready == true }
+    var hasPlanContent: Bool {
+        !title.isEmpty || !draft.isBlank || brief != nil || proposal != nil || previousProposal != nil
+    }
+
+    var draftTitle: String {
+        if let name = [proposal?.name, brief?.goal, title].compactMap({ $0 }).first(where: { !$0.isBlank }) {
+            return name
+        }
+        // This local preview must never be copied into the shared conversation title.
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return localized("计划草案") }
+        return String(
+            format: localized("未发送 · %@"), String(text.prefix(48)).replacingOccurrences(of: "\n", with: " "))
+    }
 
     mutating func revisitStart() {
         guard let proposal else { return }
@@ -272,30 +286,54 @@ struct Library: Codable {
     }
 
     var active: [Plan] { plans.filter { !$0.isDraft } }
-    var drafts: [Plan] {
-        plans.filter { plan in
-            plan.isDraft
-                && sessions.contains {
-                    $0.planID == plan.id && (!$0.title.isEmpty || $0.proposal != nil || $0.brief != nil)
-                }
+    var isEmpty: Bool {
+        plans.allSatisfy(\.isDraft) && !sessions.contains(where: \.hasPlanContent)
+    }
+
+    struct Draft: Identifiable {
+        let plan: Plan
+        let title: String
+        let hasProposal: Bool
+        var id: UUID { plan.id }
+    }
+
+    // Session order reflects the user's most recent choice. An empty private branch
+    // stays in history, but should never hide a conversation listed in the sidebar.
+    private var draftSessions: [UUID: PlanSession] {
+        var result: [UUID: PlanSession] = [:]
+        for session in sessions where result[session.planID] == nil && session.hasPlanContent {
+            result[session.planID] = session
+        }
+        return result
+    }
+
+    var drafts: [Draft] {
+        let indexed = draftSessions
+        return plans.compactMap { plan in
+            guard plan.isDraft, let chat = indexed[plan.id] else { return nil }
+            return Draft(plan: plan, title: chat.draftTitle, hasProposal: chat.proposal != nil)
         }
     }
 
-    func title(forDraft plan: Plan) -> String {
-        let chat = sessions.first { $0.planID == plan.id }
-        return [chat?.proposal?.name, chat?.brief?.goal, chat?.title].compactMap { $0 }.first { !$0.isBlank }
-            ?? localized("计划草案")
-    }
-
-    func drafts(matching search: String) -> [Plan] {
-        drafts.filter { search.isEmpty || title(forDraft: $0).localizedCaseInsensitiveContains(search) }
+    func drafts(matching search: String) -> [Draft] {
+        drafts.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
     }
 
     var current: PlanSession {
         get { sessions.first { $0.id == selection }! }
         set { sessions[sessions.firstIndex { $0.id == selection }!] = newValue }
     }
-    var plan: Plan { plans.first { $0.id == current.planID }! }
+    var plan: Plan {
+        let id = current.planID
+        return plans.first { $0.id == id }!
+    }
+
+    var currentPlanSessions: [PlanSession] {
+        let id = current.planID
+        return sessions.filter { $0.planID == id }
+    }
+
+    var hasHistory: Bool { currentPlanSessions.count > 1 }
 
     func schedule(for day: String) -> DailySchedule {
         var schedule = schedules?[day] ?? DailySchedule()
@@ -314,8 +352,12 @@ struct Library: Codable {
     }
 
     mutating func startPlan() {
-        if let draft = plans.first(where: \.isDraft) {
-            resume(draft.id)
+        // Opening New Plan repeatedly can reuse a blank page, never a conversation or unsent idea.
+        let occupied = draftSessions
+        if let draft = plans.first(where: { $0.isDraft && occupied[$0.id] == nil }),
+            let blank = sessions.first(where: { $0.planID == draft.id })
+        {
+            selection = blank.id
         } else {
             let draft = Plan()
             plans.append(draft)
@@ -324,8 +366,10 @@ struct Library: Codable {
     }
 
     mutating func resume(_ planID: UUID) {
-        if current.planID != planID, let session = sessions.first(where: { $0.planID == planID }) {
-            selection = session.id
+        if plans.first(where: { $0.id == planID })?.isDraft == true, let chat = draftSessions[planID] {
+            selection = chat.id
+        } else if current.planID != planID, let chat = sessions.first(where: { $0.planID == planID }) {
+            selection = chat.id
         }
     }
 

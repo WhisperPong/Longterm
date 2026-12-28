@@ -155,7 +155,7 @@ final class AgentBridge {
                     let next =
                         reply.proposal == nil
                         ? reply.brief?.question ?? ""
-                        : localized("草案已准备好，你可以先查看，再决定是否采用。")
+                        : localized("我根据你的回答整理了一份草案。")
                     let message =
                         feedback.isBlank ? reply.text.trimmingCharacters(in: .whitespacesAndNewlines) : feedback
                     reply.text =

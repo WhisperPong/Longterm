@@ -5,70 +5,60 @@ struct ChatView: View {
 
     @ObservedObject var store: ChatStore
     @Binding var settings: SettingsTab?
+    @Binding var choosingModel: Bool
+    @Binding var showPanel: Bool
     @FocusState private var focused: Bool
     @ViewState private var pendingModel: Model?
     @ViewState private var nearBottom = true
     @ViewState private var recording = false
+    private var starting: Bool { store.plan.isDraft && !store.hasTranscript }
 
     var body: some View {
         VStack(spacing: 12) {
             if !store.plan.isDraft {
-                PlanPosition(
-                    plan: store.plan, busy: store.busy || store.current.proposal != nil,
-                    canExplainLesson: store.canExplainLesson,
-                    explainLesson: store.explainLesson, startActivity: store.startActivity, moveTo: store.moveTo
-                )
-                .frame(maxWidth: Self.readingWidth).padding(.horizontal, 32).padding(.top, 16)
+                PlanPosition(choosingModel: $choosingModel)
+                    .disabled(pendingModel != nil)
+                    .frame(maxWidth: Self.readingWidth).padding(.horizontal, 32).padding(.top, 16)
             }
-            if store.messages.isEmpty {
-                welcome.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !store.hasTranscript {
+                ScrollView {
+                    if starting {
+                        VStack(spacing: 20) {
+                            PlanWelcome { text in
+                                store.draft = text
+                                focused = true
+                            }
+                            .padding(.horizontal, 26)
+                            inputSection
+                        }
+                        .padding(.top, 12).padding(.bottom, 20)
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        PlanStarter(course: store.plan.route?.isCourse == true)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.center, for: .alignment)
+                .scrollBounceBehavior(.basedOnSize)
             } else {
                 transcript.id(store.current.id)
             }
-            VStack(spacing: 14) {
-                if let error = store.error {
-                    HStack {
-                        Text(error).foregroundStyle(.red).lineLimit(4).textSelection(.enabled)
-                        Spacer()
-                        Button(localized("关闭")) { store.error = nil }
-                    }
-                } else if let model = pendingModel {
-                    switchNotice(model)
-                }
-                composer
-            }
-            .frame(maxWidth: Self.readingWidth)
-            .padding(.horizontal, 32)
-            .padding(.bottom, 15)
+            if !starting { inputSection }
         }
         .modifier(SendPermission(store: store))
         .sheet(isPresented: $recording) { NoteEditor().deferSyncWhileEditing() }
         .onChange(of: store.current.id, initial: true) {
             pendingModel = nil
-            focused = true
+            focused = !choosingModel
         }
-    }
-
-    private var welcome: some View {
-        VStack(spacing: 12) {
-            BrandMark().padding(.bottom, 10)
-            if store.plan.isDraft {
-                Text(localized("你想长期投入什么？")).font(Typography.welcome)
-                Text(localized("先聊聊你的目标和起点，再一起定下路线。"))
-                    .messageTypography().foregroundStyle(.secondary)
-            } else {
-                let route = store.plan.outline.route
-                Text(route.position ?? store.plan.name).font(Typography.pageTitle)
-                Text(route.next.isEmpty ? route.goal : route.next)
-                    .messageTypography().foregroundStyle(.secondary)
+        .onChange(of: store.replying) { previous, next in
+            if previous == store.current.id && next == nil && store.current.proposal == nil && !recording {
+                focused = true
             }
         }
-        .multilineTextAlignment(.center).frame(maxWidth: 540).padding(.horizontal, 28)
-    }
-
-    private var placeholder: String {
-        if !store.plan.isDraft { return localized("提问、记录进展，或调整方向…") }
-        return store.messages.isEmpty ? localized("说说你想做的事…") : localized("继续补充你的想法…")
+        .onChange(of: store.pending?.session) { if store.pending == nil && !store.busy { focused = true } }
+        .onChange(of: choosingModel) { if !choosingModel && pendingModel == nil { focused = true } }
     }
 
     private var transcript: some View {
@@ -80,7 +70,20 @@ struct ChatView: View {
                     ForEach(messages) { message in
                         MessageRow(message: message, latest: message.id == latest).equatable()
                     }
-                    if let reply = store.liveReply { LiveReplyView(reply: reply) }
+                    if let reply = store.liveReply {
+                        LiveReplyView(reply: reply)
+                    } else if let confirmation = store.confirmation {
+                        ConfirmationLabel(message: confirmation).font(Typography.interface)
+                    } else if !showPanel {
+                        if store.current.proposal != nil {
+                            Button(localized("查看草案"), systemImage: "doc.text.magnifyingglass") {
+                                showPanel = true
+                            }.buttonStyle(.glassProminent).controlSize(.large)
+                        } else if store.current.readyToDraft {
+                            Button(localized("生成计划草案"), action: store.generatePlan)
+                                .buttonStyle(.glassProminent).controlSize(.large).disabled(!store.canGeneratePlan)
+                        }
+                    }
                     if let brief = store.current.brief, store.current.proposal == nil, !brief.ready,
                         !store.busy && !brief.choices.isEmpty && store.draft.isEmpty
                     {
@@ -97,9 +100,12 @@ struct ChatView: View {
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .followTranscript(using: scroll, end: "end", threshold: 48, following: $nearBottom)
-            .onChange(of: store.messages.last?.id, initial: true) {
+            .onChange(of: store.liveReply?.question.id ?? store.workspace.lastEntry?.id, initial: true) {
                 nearBottom = true
                 scroll.scrollTo("end", anchor: .bottom)
+            }
+            .onChange(of: store.confirmation) {
+                if store.confirmation != nil { scroll.scrollTo("end", anchor: .bottom) }
             }
             .overlay(alignment: .bottom) {
                 if !nearBottom {
@@ -116,29 +122,43 @@ struct ChatView: View {
         }
     }
 
+    private var inputSection: some View {
+        VStack(spacing: 14) {
+            if let model = pendingModel {
+                switchNotice(model)
+            } else if let error = store.error {
+                HStack {
+                    Text(error).foregroundStyle(.red).lineLimit(4).textSelection(.enabled)
+                    Spacer()
+                    if let retry = store.retryAction { Button(localized("重试"), action: retry) }
+                    Button(localized("关闭")) { store.error = nil }
+                }
+            }
+            composer
+        }
+        .frame(maxWidth: Self.readingWidth)
+        .padding(.horizontal, 32)
+        .padding(.bottom, 15)
+    }
+
     private var composer: some View {
         VStack(spacing: 9) {
             HStack(alignment: .bottom, spacing: 12) {
-                TextField(
-                    placeholder,
-                    text: Binding(
-                        get: { store.replying == store.current.id ? "" : store.draft },
-                        set: { store.draft = $0 }), axis: .vertical
-                )
-                .disabled(store.replying == store.current.id)
-                .lineLimit(2...8)
-                .messageTypography()
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .onSubmit { if pendingModel == nil { store.send() } }
-                .padding(.vertical, 5)
+                TextField(store.composerPlaceholder, text: store.composerText, axis: .vertical)
+                    .disabled(store.replying == store.current.id)
+                    .lineLimit(2...8)
+                    .messageTypography()
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { submit() }
+                    .padding(.vertical, 5)
                 if store.replying == store.current.id {
                     Button(action: store.stop) {
                         Image(systemName: "stop.fill")
                     }
                     .help(localized("停止生成")).accessibilityLabel(localized("停止生成"))
-                } else {
-                    Button(action: store.send) {
+                } else if store.selectedModel != nil {
+                    Button(action: submit) {
                         Image(systemName: "arrow.up")
                     }
                     .keyboardShortcut(.return, modifiers: .command)
@@ -152,10 +172,10 @@ struct ChatView: View {
             HStack(spacing: 8) {
                 if !store.plan.isDraft {
                     Button(localized("记一笔"), systemImage: "square.and.pencil") { recording = true }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                        .frame(width: 30, height: 30).help(localized("记一笔")).disabled(store.busy)
+                        .labelStyle(.titleAndIcon).buttonStyle(.borderless).fixedSize()
+                        .frame(minHeight: 30).help(localized("笔记只留在本机，不会发给模型。")).disabled(store.busy)
                 }
-                ModelPicker(store: store, settings: $settings) { model in
+                ModelPicker(store: store, settings: $settings, open: $choosingModel) { model in
                     if store.shouldAskAboutHistory(model) {
                         pendingModel = model
                     } else {
@@ -170,7 +190,11 @@ struct ChatView: View {
                     Button(localized("查看当前回复")) { store.select(running) }.buttonStyle(.link)
                 } else if store.providers.busy {
                     ProgressView().controlSize(.mini)
-                } else {
+                } else if store.selectedModel == nil {
+                    Text(store.providers.setupHint)
+                        .font(Typography.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                } else if !store.draft.isBlank {
                     Text("⌘ ↩").font(Typography.caption).foregroundStyle(.tertiary)
                 }
             }
@@ -178,9 +202,18 @@ struct ChatView: View {
         }
     }
 
+    private func submit() {
+        guard store.canSubmit, pendingModel == nil else { return }
+        if store.selectedModel == nil {
+            choosingModel = true
+        } else {
+            store.send()
+        }
+    }
+
     private func switchNotice(_ model: Model) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            let provider = Provider(rawValue: model.provider)?.name ?? model.provider
+            let provider = store.providers.destination(model)
             Text(String(format: localized("切换到 %@ 后，是否在下次发送时带上历史记录？已确认的计划和记忆会保留。"), provider))
             HStack {
                 Button(localized("取消")) { pendingModel = nil }
@@ -276,16 +309,6 @@ private struct AnswerChoices: View {
                 .overlay { Capsule().strokeBorder(.primary.opacity(0.11)) }
                 .contentShape(.capsule)
             }.buttonStyle(.plain)
-        }
-    }
-}
-
-struct BrandMark: View {
-    private static let mark = appIcon("mark")
-
-    var body: some View {
-        if let mark = Self.mark {
-            Image(nsImage: mark).resizable().scaledToFit().frame(width: 48, height: 48).accessibilityHidden(true)
         }
     }
 }
