@@ -49,10 +49,22 @@ extension ChatStore {
 struct SendPermission: ViewModifier {
     @ObservedObject var store: ChatStore
 
+    private var isPresented: Binding<Bool> {
+        Binding {
+            store.pending != nil
+        } set: { visible in
+            guard !visible, let item = store.pending else { return }
+            // SwiftUI can dismiss the alert during a view update. Clear only that request afterwards.
+            Task { @MainActor in
+                if store.pending == item { store.pending = nil }
+            }
+        }
+    }
+
     func body(content: Content) -> some View {
         content.alert(
             localized("允许将内容发送给所选模型？"),
-            isPresented: Binding(get: { store.pending != nil }, set: { if !$0 { store.pending = nil } }),
+            isPresented: isPresented,
             presenting: store.pending
         ) { item in
             Button(localized("取消"), role: .cancel) {}
@@ -80,9 +92,14 @@ struct ConversationPreferences: View {
                 Toggle(localized("自动总结长对话"), isOn: Binding(get: { !disabled }, set: { disabled = !$0 }))
                     .labelsHidden().toggleStyle(.switch)
             }
+            if providers.canInfer || providers.api.connected(.openai) {
+                Text(localized("使用 ChatGPT 或 OpenAI 官方 API 时，消息和当前计划的相关内容会直接发送给 OpenAI。"))
+                    .font(Typography.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
+            }
             if !providers.allowed.isEmpty {
                 Divider()
-                Button(localized("下次发送前重新询问")) { providers.revokePermissions() }
+                Button(localized("下次向第三方服务发送前重新询问")) { providers.revokePermissions() }
                     .buttonStyle(.plain).foregroundStyle(.tint).padding(.vertical, 12)
             }
         }

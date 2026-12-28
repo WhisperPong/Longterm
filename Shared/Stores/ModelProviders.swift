@@ -81,11 +81,17 @@ final class ModelProviders: ObservableObject {
     }
 
     func allow(_ model: Model, in plan: UUID) {
+        guard requiresSendConfirmation(for: model, in: plan) else { return }
         allowed[plan, default: []].insert(destination(model))
     }
 
-    func canSend(_ model: Model, in plan: UUID) -> Bool {
-        allowed[plan]?.contains(destination(model)) == true
+    func requiresSendConfirmation(for model: Model, in plan: UUID) -> Bool {
+        // Only these two services use the built-in OpenAI endpoint. A compatible
+        // server can offer the same model IDs at a different destination.
+        switch model.service {
+        case .codex, .openai: false
+        default: allowed[plan]?.contains(destination(model)) != true
+        }
     }
 
     func revokePermissions() { allowed.removeAll() }
@@ -210,14 +216,16 @@ final class ModelProviders: ObservableObject {
     }
 
     func transport(for model: Model, in plan: UUID) async throws -> AgentBridge.Transport {
-        guard canSend(model, in: plan), models.contains(model) else {
+        guard models.contains(model) else { throw AppError(localized("选择模型")) }
+        guard !requiresSendConfirmation(for: model, in: plan) else {
             throw AppError(localized("请先选择模型并允许发送。"))
         }
         let accessToken = model.service == .codex ? try await accessToken() : nil
         return { body, receive in
             try Task.checkCancellation()
             let request = try await MainActor.run {
-                guard self.canSend(model, in: plan) else { throw CancellationError() }
+                guard self.models.contains(model), !self.requiresSendConfirmation(for: model, in: plan)
+                else { throw CancellationError() }
                 if let accessToken {
                     return ServiceClient.request(
                         url: ServiceClient.api.appending(path: "responses"), token: accessToken, body: body)

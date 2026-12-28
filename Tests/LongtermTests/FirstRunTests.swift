@@ -36,6 +36,49 @@ struct FirstRunTests {
         try #require(!store.busy)
     }
 
+    @Test @MainActor func onlyOfficialOpenAIConnectionsSkipTheSendPrompt() async throws {
+        let providers = ModelProviders()
+        let plan = UUID()
+        for provider in Provider.allCases {
+            let model = Model(provider: provider.rawValue, id: "gpt-4")
+            let direct = provider == .codex || provider == .openai
+            #expect(providers.requiresSendConfirmation(for: model, in: plan) == !direct)
+            if direct {
+                // Suppressing the prompt must not authorize a disconnected account.
+                await #expect(throws: AppError.self) {
+                    _ = try await providers.transport(for: model, in: plan)
+                }
+            }
+        }
+    }
+
+    @Test @MainActor func openAISendsDirectlyAcrossPlansAndRestartsOnlyAfterUserAction() throws {
+        let file = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        var api = APIProviders()
+        try api.loadCatalog()
+        api.keys[.openai] = "stub"
+        let model = try #require(api.models.first)
+        for _ in 0..<2 {
+            let providers = ModelProviders(catalogDirectory: file.deletingPathExtension())
+            providers.restoreAPI(api)
+            let store = ChatStore(url: file, providers: providers)
+            store.choose(model)
+            for goal in ["First idea", "Another idea"] {
+                try #require(store.startPlan(goal: goal))
+                try #require(store.selectedModel == model)
+                #expect(!store.busy)
+                #expect(store.messages.isEmpty)
+                store.send()
+                // Stop on the same actor before the network task can run.
+                defer { store.stop() }
+                #expect(store.pending == nil)
+                #expect(store.liveReply?.question.text == goal)
+                #expect(providers.allowed.isEmpty)
+            }
+        }
+    }
+
     @Test @MainActor func retryingDraftGenerationKeepsTheCommandAndRespectsTheCurrentModel() async throws {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }
@@ -122,7 +165,7 @@ struct FirstRunTests {
         store.allow(item)
         defer { store.stop() }
         #expect(!store.busy)
-        #expect(!store.providers.canSend(item.model, in: store.plan.id))
+        #expect(store.providers.requiresSendConfirmation(for: item.model, in: store.plan.id))
         #expect(store.draft == "Private idea")
     }
 
@@ -278,7 +321,7 @@ struct FirstRunTests {
         #expect(store.messages.isEmpty)
         store.pending = nil
         #expect(store.draft == GoalExample.habit.goal)
-        #expect(!providers.canSend(selected, in: original.id))
+        #expect(providers.requiresSendConfirmation(for: selected, in: original.id))
         try #require(store.startPlan())
         #expect(store.draft.isEmpty)
         store.resume(original.id)

@@ -220,7 +220,8 @@
 "Longterm 提示" = "Longterm";
 "OpenAI 隐私政策" = "OpenAI privacy policy";
 "下一阶段" = "Next stage";
-"下次发送前重新询问" = "Ask again before sending";
+"下次向第三方服务发送前重新询问" = "Ask again before sending to third-party services";
+"使用 ChatGPT 或 OpenAI 官方 API 时，消息和当前计划的相关内容会直接发送给 OpenAI。" = "With ChatGPT or the official OpenAI API, your messages and relevant details from the current plan go directly to OpenAI.";
 "使用模型时" = "When you use a model";
 "保存到本机" = "Save locally";
 "保存的笔记只留在本机。带入对话后，仍需你点发送。" = "Saved notes stay on this device. If you bring one into the chat, you still choose when to send it.";
@@ -288,7 +289,7 @@
 "自动总结长对话" = "Summarize long conversations";
 "接近模型长度上限时，用所选模型总结较早的对话，可能产生额外用量。原文始终保留在本机。" = "Near the context limit, the selected model can summarize earlier messages. This may incur extra usage. Original messages stay on your device.";
 "本次使用期间，%@ 可收到本计划的输入、目标、草案、起点、记忆、相关进度和会话内容。长对话可自动生成摘要，可能产生额外用量。其他计划和私人笔记不会发送。可在设置中关闭摘要或撤回授权。" = "During this session, %@ may receive your input, goals, drafts, starting point, memory, relevant progress and messages for this plan. Automatic summaries may incur extra usage. Other plans and private notes stay on your device. You can turn off summaries or revoke permission in Settings.";
-"经你同意，模型可收到当前计划和草案、起点、记忆、相关进度、会话原文与摘要。自动总结可能产生额外用量。其他计划和私人笔记不会发送。" = "With your permission, the selected model may receive your current plan, draft, starting point, memory, relevant progress, messages and summaries. Automatic summaries may incur extra usage. Other plans and private notes stay on your device.";
+"发起对话或学习活动时，所选模型可收到当前计划和草案、起点、记忆、相关进度、会话原文与摘要。自动总结可能产生额外用量。其他计划和私人笔记不会发送。" = "When you send a message or start a study activity, the selected model may receive your current plan, draft, starting point, memory, relevant progress, messages and summaries. Automatic summaries may incur extra usage. Other plans and private notes are never sent to the model.";
 "这次内容超过模型的上下文长度，请缩短输入或改用更大的模型。" = "This request exceeds the model’s context limit. Shorten your message or choose a model with a larger context window.";
 "切换模型服务商" = "Switch model providers";
 "历史记录" = "History";

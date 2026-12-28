@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class ChatStore: ObservableObject {
-    struct PendingSend {
+    struct PendingSend: Equatable {
         let session: UUID
         let model: Model
         let destination: String
@@ -297,7 +297,7 @@ final class ChatStore: ObservableObject {
             session: current.id, model: model, destination: providers.destination(model),
             text: text, generate: generate, draft: draft, topic: plan.route?.topicID,
             lastEntry: workspace.lastEntry?.id)
-        guard providers.canSend(model, in: plan.id) else {
+        if providers.requiresSendConfirmation(for: model, in: plan.id) {
             pending = item
             return
         }
@@ -323,6 +323,7 @@ final class ChatStore: ObservableObject {
         sending = Task {
             defer { if !Task.isCancelled { clearLiveReply() } }
             do {
+                try Task.checkCancellation()
                 let transport = try await providers.transport(for: item.model, in: planID)
                 try Task.checkCancellation()
                 let answer = try await live.run(turn, transport: transport)

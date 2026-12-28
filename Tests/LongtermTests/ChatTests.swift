@@ -7,7 +7,7 @@ import Testing
     let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
     let store = ChatStore(url: file)
-    let model = Model(provider: "openai", id: "test")
+    let model = Model(provider: "anthropic", id: "test")
     try #require(store.update { try $0.addTestPlan(TestPlans.course) })
     let course = store.plan.id
     store.providers.allow(model, in: course)
@@ -22,15 +22,15 @@ import Testing
     store.draft = "unfinished"
     #expect(store.removePlan(course))
     #expect(!store.removePlan(course))
-    #expect(!store.providers.canSend(model, in: course))
-    #expect(store.providers.canSend(model, in: draft))
+    #expect(store.providers.requiresSendConfirmation(for: model, in: course))
+    #expect(!store.providers.requiresSendConfirmation(for: model, in: draft))
     #expect(store.plan.id == draft && store.draft == "unfinished")
     #expect(try Workspace.load(file).library.drafts.map(\.id) == [draft])
     #expect(store.removePlan(draft))
     let empty = try Workspace.load(file)
     #expect(empty.library.active.isEmpty && empty.library.drafts.isEmpty)
     #expect(empty.journals[draft] == nil && empty.plan.id != draft)
-    #expect(!store.providers.canSend(model, in: draft))
+    #expect(store.providers.requiresSendConfirmation(for: model, in: draft))
 }
 
 @Test func interfaceLanguages() {
