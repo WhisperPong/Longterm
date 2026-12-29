@@ -186,7 +186,7 @@ private struct LessonRow: View {
                 #if os(iOS)
                     .keyboardType(.numberPad)
                 #endif
-            if !(1...10080).contains(lesson.minutes ?? 0) {
+            if lesson.validMinutes == nil {
                 Text(localized("请输入 1 至 10080 之间的整数。")).font(Typography.caption).foregroundStyle(.orange)
             }
         }

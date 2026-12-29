@@ -277,8 +277,8 @@ final class ChatStore: ObservableObject {
     }
 
     private func expandLevel(_ level: Int) {
-        guard canExplainLesson, let route = plan.route, let levels = route.levels,
-            level > 0, level <= levels.count, !route.stages.contains(where: { $0.level == level })
+        guard canExplainLesson, let route = plan.route, route.courseLevel(level) != nil,
+            !route.stages.contains(where: { $0.level == level })
         else { return }
         request(String(format: localized("请结合我的进度和还没弄懂的地方，展开第 %d 级，生成本级课程草案。"), level))
     }

@@ -38,6 +38,8 @@ struct PlanBranch: View {
     @ViewState private var arranging = false
 
     var body: some View {
+        let canExpand = plan.route?.currentStage != nil
+        let completion = plan.completion
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 Button {
@@ -47,10 +49,9 @@ struct PlanBranch: View {
                         PlanSymbol(plan: plan).frame(width: 18, height: 18)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(plan.name).font(Typography.interface.weight(.regular)).lineLimit(2)
-                            if plan.completion.total > 0 {
-                                Text(plan.completion.label).font(Typography.caption.monospacedDigit())
-                                    .foregroundStyle(
-                                        .secondary)
+                            if completion.total > 0 {
+                                Text(completion.label).font(Typography.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .multilineTextAlignment(.leading)
@@ -74,7 +75,7 @@ struct PlanBranch: View {
                         task: task ?? DailyTask(id: plan.id, planID: plan.id),
                         plans: [plan], schedule: schedule)
                 }
-                if plan.route?.current != nil {
+                if canExpand {
                     Button {
                         expanded.toggle()
                     } label: {
@@ -87,12 +88,12 @@ struct PlanBranch: View {
                 }
             }
             .background(alignment: .leading) {
-                if last && expanded && plan.route?.current != nil {
+                if last && expanded && canExpand {
                     Rectangle().fill(plan.color.opacity(0.42)).frame(width: 1.5)
                         .padding(.leading, 8.25).padding(.top, 28).padding(.bottom, 22)
                 }
             }
-            if expanded, let route = plan.route, route.current != nil {
+            if expanded, canExpand, let route = plan.route {
                 ForEach(route.stages.indices, id: \.self) { index in
                     stageMenu(route, index: index)
                 }

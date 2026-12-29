@@ -38,7 +38,12 @@ struct Lesson: Codable, Equatable {
     var minutes: Int?
 
     var complete: Bool { [title, objective, example, check].allSatisfy { !$0.isBlank } }
-    var hasPractice: Bool { exercise?.isBlank == false && (1...10080).contains(minutes ?? 0) }
+    var hasPractice: Bool { exercise?.isBlank == false && validMinutes != nil }
+
+    var validMinutes: Int? {
+        guard let minutes, (1...10_080).contains(minutes) else { return nil }
+        return minutes
+    }
 }
 
 struct PlanStage: Codable, Equatable {
@@ -79,16 +84,37 @@ struct Route: Codable, Equatable {
 
     var isCourse: Bool { lesson != nil }
     var currentLevel: Int? { currentStage?.level }
+    var lessonCount: Int { stages.reduce(0) { $0 + $1.lessons.count } }
+
+    // Plans use one-based numbers. An incomplete draft can point outside the current outline.
+    var currentStage: PlanStage? {
+        guard stage > 0, stage <= stages.count else { return nil }
+        return stages[stage - 1]
+    }
+
+    var currentLesson: Lesson? {
+        guard let chapter = currentStage, let lesson, lesson > 0, lesson <= chapter.lessons.count else {
+            return nil
+        }
+        return chapter.lessons[lesson - 1]
+    }
+
+    var hasValidPosition: Bool { isCourse ? currentLesson != nil : currentStage != nil }
+
+    func courseLevel(_ number: Int?) -> CourseLevel? {
+        guard let levels, let number, number > 0, number <= levels.count else { return nil }
+        return levels[number - 1]
+    }
 
     func minutes(forLevel level: Int) -> Int? {
-        let lessons = stages.filter { $0.level == level }.flatMap(\.lessons)
-        guard !lessons.isEmpty else { return nil }
         var total = 0
-        for lesson in lessons {
-            guard let minutes = lesson.minutes, (1...10080).contains(minutes) else { return nil }
-            total += minutes
+        for chapter in stages where chapter.level == level {
+            for lesson in chapter.lessons {
+                guard let minutes = lesson.validMinutes else { return nil }
+                total += minutes
+            }
         }
-        return total
+        return total > 0 ? total : nil
     }
 
     var validRoadmap: Bool {
@@ -96,35 +122,20 @@ struct Route: Codable, Equatable {
         guard isCourse, !levels.isEmpty, placement?.isBlank == false,
             levels.allSatisfy({ !$0.title.isBlank && !$0.scope.isBlank && !$0.criterion.isBlank })
         else { return false }
-        var last = 0
+        var lastLevel = 0
         for chapter in stages {
-            guard let number = chapter.level, number >= last, number > 0, number <= levels.count else {
-                return false
-            }
-            let level = levels[number - 1]
-            guard level.assessment?.isBlank == false, let resources = level.resources,
+            guard let number = chapter.level, number >= lastLevel, let level = courseLevel(number),
+                level.assessment?.isBlank == false, let resources = level.resources,
                 !resources.isEmpty, resources.allSatisfy({ !$0.isBlank }),
                 chapter.lessons.allSatisfy(\.hasPractice)
             else { return false }
-            last = number
+            lastLevel = number
         }
         return true
     }
 
-    var lessonCount: Int { stages.reduce(0) { $0 + $1.lessons.count } }
-    var current: String? {
-        stages.indices.contains(stage - 1) ? stages[stage - 1].title : nil
-    }
-
-    var currentLesson: Lesson? {
-        guard let lesson, current != nil, stages[stage - 1].lessons.indices.contains(lesson - 1) else {
-            return nil
-        }
-        return stages[stage - 1].lessons[lesson - 1]
-    }
-
     var position: String? {
-        guard let lesson, let currentLesson else { return current }
+        guard let lesson, let currentLesson else { return currentStage?.title }
         return "\(stage).\(lesson)  \(currentLesson.title)"
     }
 
@@ -134,8 +145,8 @@ struct Route: Codable, Equatable {
     }
 
     var followingLesson: (chapter: Int, lesson: Int)? {
-        guard let lesson, currentLesson != nil else { return nil }
-        if lesson < stages[stage - 1].lessons.count { return (stage, lesson + 1) }
+        guard let chapter = currentStage, let lesson, currentLesson != nil else { return nil }
+        if lesson < chapter.lessons.count { return (stage, lesson + 1) }
         return stage < stages.count ? (stage + 1, 1) : nil
     }
 
@@ -145,7 +156,7 @@ struct Route: Codable, Equatable {
             self.lesson = lesson
             next = currentLesson?.objective ?? ""
         } else {
-            next = current == nil ? "" : stages[stage - 1].steps.first ?? ""
+            next = currentStage?.steps.first ?? ""
         }
     }
 
@@ -178,10 +189,8 @@ struct Proposal: Codable, Equatable {
     }
 
     var complete: Bool {
-        guard canSave, route.current != nil, !route.goal.isBlank, !route.next.isBlank, route.validRoadmap else {
-            return false
-        }
-        if route.isCourse && route.currentLesson == nil { return false }
+        guard canSave, !route.goal.isBlank, !route.next.isBlank, route.hasValidPosition, route.validRoadmap
+        else { return false }
         return route.stages.allSatisfy { stage in
             guard !stage.outcome.isBlank && !stage.pace.isBlank else { return false }
             if route.isCourse {
@@ -407,6 +416,7 @@ struct Model: Hashable, Codable {
     var maxTokens: Int?
     var serverID: UUID?
 
+    var service: Provider? { Provider(rawValue: provider) }
     var label: String { name ?? id }
 
     static func selected(in library: Library, from models: [Model], account: String) -> Model? {

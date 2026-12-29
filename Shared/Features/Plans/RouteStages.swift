@@ -36,10 +36,10 @@ struct RouteStages: View {
             ForEach(Array(stages.enumerated()), id: \.offset) { index, item in
                 let stage = $route.stages.row(at: index, value: item, count: stages.count)
                 if index > 0 { Divider() }
-                if route.isCourse, let number = item.level, let levels = route.levels,
-                    number > 0, number <= levels.count, index == 0 || stages[index - 1].level != number
+                if route.isCourse, let number = item.level, let level = route.courseLevel(number),
+                    index == 0 || stages[index - 1].level != number
                 {
-                    Text(levels[number - 1].heading(number))
+                    Text(level.heading(number))
                         .font(Typography.section.weight(.medium)).foregroundStyle(.tint)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
                 }

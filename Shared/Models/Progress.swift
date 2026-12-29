@@ -19,11 +19,7 @@ enum StudyActivity: String, CaseIterable, Encodable {
         case .quiz, .feynman:
             focus = route.position ?? route.goal
         case .sheet, .project, .exam:
-            if let number = route.currentLevel, let levels = route.levels, number > 0, number <= levels.count {
-                focus = levels[number - 1].title
-            } else {
-                focus = route.goal
-            }
+            focus = route.courseLevel(route.currentLevel)?.title ?? route.goal
         }
         return String(format: localized("请围绕「%@」开始「%@」。"), focus, title)
     }
@@ -102,8 +98,11 @@ struct ProgressArchive: Codable, Equatable {
     }
 
     func count(_ stage: PlanStage, course: Bool) -> ProgressCount {
-        let ids = course ? stage.lessons.map(\.id) : [stage.id]
-        return ProgressCount(completed: ids.filter { self[$0].state == .completed }.count, total: ids.count)
+        guard course else {
+            return ProgressCount(completed: self[stage.id].state == .completed ? 1 : 0, total: 1)
+        }
+        let completed = stage.lessons.count { self[$0.id].state == .completed }
+        return ProgressCount(completed: completed, total: stage.lessons.count)
     }
 }
 
@@ -127,15 +126,18 @@ extension Plan {
 
     var completion: ProgressCount {
         guard let route else { return ProgressCount(completed: 0, total: 0) }
-        let totals = route.stages.map { progress.count($0, course: route.isCourse) }
-        return ProgressCount(
-            completed: totals.reduce(0) { $0 + $1.completed }, total: totals.reduce(0) { $0 + $1.total })
+        var completed = 0
+        var total = 0
+        for stage in route.stages {
+            let count = progress.count(stage, course: route.isCourse)
+            completed += count.completed
+            total += count.total
+        }
+        return ProgressCount(completed: completed, total: total)
     }
 }
 
 extension Route {
-    var currentStage: PlanStage? { current != nil ? stages[stage - 1] : nil }
-
     var topicID: UUID? { isCourse ? currentLesson?.id : currentStage?.id }
 
     func contains(_ id: UUID) -> Bool {

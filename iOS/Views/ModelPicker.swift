@@ -70,10 +70,7 @@ struct ModelPicker: View {
                 }
                 Button(localized("取消"), role: .cancel) {}
             } message: { model in
-                Text(
-                    String(
-                        format: localized("切换到 %@ 后，是否在下次发送时带上历史记录？已确认的计划和记忆会保留。"),
-                        providers.destination(model)))
+                Text(providers.historyPrompt(for: model))
             }
             .frame(idealWidth: 385, idealHeight: 480)
             .presentationDetents(providers.models.isEmpty ? [.large] : [.medium, .large])
@@ -116,10 +113,7 @@ struct ModelPicker: View {
     }
 
     private var modelList: some View {
-        let results = providers.models.filter { item in
-            search.isEmpty
-                || "\(item.service?.name ?? "") \(item.label) \(item.id)".localizedCaseInsensitiveContains(search)
-        }
+        let results = providers.models(matching: search)
         let groups = Dictionary(grouping: results, by: \.provider)
         return List {
             ForEach(Provider.allCases, id: \.self) { service in
@@ -127,12 +121,7 @@ struct ModelPicker: View {
                     Section {
                         ForEach(models, id: \.self) { item in
                             Button {
-                                if store.shouldAskAboutHistory(item) {
-                                    pending = item
-                                } else {
-                                    store.choose(item)
-                                    open = false
-                                }
+                                select(item)
                             } label: {
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -169,5 +158,14 @@ struct ModelPicker: View {
     private func configure(_ provider: Provider?) {
         open = false
         manage(provider)
+    }
+
+    private func select(_ model: Model) {
+        if store.shouldAskAboutHistory(model) {
+            pending = model
+        } else {
+            store.choose(model)
+            open = false
+        }
     }
 }

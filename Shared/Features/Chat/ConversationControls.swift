@@ -32,7 +32,7 @@ extension ChatStore {
             return workspace.lastEntry == nil ? localized("写下你想学或想做的事…") : localized("说说你的想法，不确定也可以…")
         }
         if let route = plan.route, let last = workspace.lastEntry?.topicID,
-            last != route.topicID, let title = route.currentLesson?.title ?? route.current
+            last != route.topicID, let title = route.currentLesson?.title ?? route.currentStage?.title
         {
             return String(format: localized("关于「%@」，你想先聊什么？"), title)
         }

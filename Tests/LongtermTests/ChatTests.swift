@@ -53,7 +53,7 @@ import Testing
     #expect(library.active.map(\.name) == ["First", "Second"])
     library.resume(first.id)
     #expect(library.current.draft == "Keep my place")
-    #expect(library.plan.route?.current == "2")
+    #expect(library.plan.route?.currentStage?.title == "2")
 }
 
 @Test @MainActor func sharedStoreRestoresEachConversationAndKeepsNotesLocal() throws {

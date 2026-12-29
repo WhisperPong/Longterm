@@ -211,8 +211,7 @@ struct ChatView: View {
 
     private func switchNotice(_ model: Model) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            let provider = store.providers.destination(model)
-            Text(String(format: localized("切换到 %@ 后，是否在下次发送时带上历史记录？已确认的计划和记忆会保留。"), provider))
+            Text(store.providers.historyPrompt(for: model))
             HStack {
                 Button(localized("取消")) { pendingModel = nil }
                 Spacer()

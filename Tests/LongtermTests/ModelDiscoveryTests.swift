@@ -4,6 +4,33 @@ import Testing
 @testable import Longterm
 
 struct ModelDiscoveryTests {
+    @Test @MainActor func pickerSearchesProviderNameLabelAndIDWithoutChangingOrder() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var api = APIProviders()
+        api.keys[.deepseek] = "stub"
+        api.compatible = try CompatibleAPI(address: "https://models.example.org/v1", key: "stub", models: "custom")
+        let providers = ModelProviders(catalogDirectory: directory) { _ in
+            Data(
+                """
+                {"data":[
+                    {"id":"alpha","name":"Best","created":1},
+                    {"id":"beta","name":"Fast","created":2}
+                ]}
+                """.utf8)
+        }
+        providers.restoreAPI(api)
+        await providers.refreshModels(.deepseek)
+
+        #expect(providers.models(matching: "") == providers.models)
+        #expect(providers.models(matching: "deepSEEK").map(\.id) == ["beta", "alpha"])
+        #expect(providers.models(matching: "FAST").map(\.id) == ["beta"])
+        #expect(providers.models(matching: "alpha").map(\.label) == ["Best"])
+        #expect(providers.models(matching: "missing").isEmpty)
+        let custom = try #require(providers.models(matching: "custom").first)
+        #expect(providers.historyPrompt(for: custom).contains("https://models.example.org/v1"))
+    }
+
     @Test func deepSeekReplacesBundledIDsAndUsesRemoteLimits() async throws {
         var api = APIProviders()
         try api.loadCatalog()

@@ -70,13 +70,23 @@ final class ModelProviders: ObservableObject {
         Model.selected(in: library, from: models, account: Provider.codex.rawValue)
     }
 
-    func destination(_ model: Model) -> String {
-        switch model.service {
-        case .codex: "OpenAI · ChatGPT"
-        case .compatible: api.compatible?.base.absoluteString ?? Provider.compatible.name
-        case .some(let service): service.name
-        case nil: model.provider
+    func models(matching query: String) -> [Model] {
+        guard !query.isEmpty else { return models }
+        return models.filter { model in
+            let provider = model.service?.name ?? model.provider
+            return "\(provider) \(model.label) \(model.id)".localizedCaseInsensitiveContains(query)
         }
+    }
+
+    func historyPrompt(for model: Model) -> String {
+        let destination =
+            switch model.service {
+            case .codex: "OpenAI · ChatGPT"
+            case .compatible: api.compatible?.base.absoluteString ?? Provider.compatible.name
+            case .some(let service): service.name
+            case nil: model.provider
+            }
+        return String(format: localized("切换到 %@ 后，是否在下次发送时带上历史记录？已确认的计划和记忆会保留。"), destination)
     }
 
     func saveAPI(_ provider: Provider, address: String, key: String, models: String) throws {

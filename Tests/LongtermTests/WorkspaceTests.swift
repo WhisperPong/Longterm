@@ -20,6 +20,7 @@ extension CoreTests {
         var brief = PlanBrief(goal: "读懂数据", question: question, kind: .course)
         let early = AgentReply(text: "跳过", brief: brief, diagnostic: false, proposal: draft)
         try mustThrow("Premature proposal accepted") { try space.record(early, for: first) }
+        #expect(space.session.brief == nil && space.entries.isEmpty)
         try space.record(AgentReply(text: question, brief: brief, diagnostic: true), for: first)
         space.draft = "我会读数值，但不会区分单位"
         space.note("只属于本机")
@@ -57,8 +58,11 @@ extension CoreTests {
         let next = space.plan.route!.followingLesson!
         space.move(to: next.chapter, lesson: next.lesson)
         try expect(space.plan.route?.stage == 2 && space.plan.route?.lesson == 1, "Chapter boundary")
-        space.move(to: 99)
-        try expect(space.plan.route?.stage == 2, "Invalid movement changed progress")
+        let position = space.plan.route
+        for (stage, lesson) in [(0, 1), (99, 1), (1, 0), (1, 99)] {
+            space.move(to: stage, lesson: lesson)
+            #expect(space.plan.route == position)
+        }
         space.draft = "课程未发送"
         space.journal.memory = "记忆 A"
         try space.addTestPlan(TestPlans.practice)

@@ -157,6 +157,21 @@ import Testing
     #expect(String(nested.text.characters) == "值 xi1")
 }
 
+@Test func levelTotalsRequireValidDurationsForEveryLesson() {
+    var chapter = TestPlans.course.route.stages[0]
+    chapter.level = 1
+    chapter.lessons[0].minutes = 30
+    chapter.lessons[1].exercise = "Try it"
+    var route = Route(stages: [chapter], lesson: 1)
+    let cases: [(Int?, Int?)] = [(nil, nil), (0, nil), (1, 31), (10_080, 10_110), (10_081, nil)]
+    for (minutes, expected) in cases {
+        route.stages[0].lessons[1].minutes = minutes
+        #expect(route.stages[0].lessons[1].hasPractice == (expected != nil))
+        #expect(route.minutes(forLevel: 1) == expected)
+    }
+    #expect(route.minutes(forLevel: 2) == nil)
+}
+
 @Test func removingLessonsPreservesTheSelectedTopic() {
     var route = Route(
         stages: [

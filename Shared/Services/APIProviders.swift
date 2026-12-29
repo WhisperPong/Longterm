@@ -13,10 +13,6 @@ extension Provider {
     }
 }
 
-extension Model {
-    var service: Provider? { Provider(rawValue: provider) }
-}
-
 struct APIProviders {
     var keys: [Provider: String] = [:]
     var compatible: CompatibleAPI?

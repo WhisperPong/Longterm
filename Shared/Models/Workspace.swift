@@ -126,6 +126,7 @@ struct Workspace: Codable {
     }
 
     mutating func record(_ reply: AgentReply, for turn: AgentTurn) throws {
+        // A reply belongs to the conversation that sent the request, even if the user has moved on.
         let selected = library.selection
         if let id = turn.sessionID {
             guard library.sessions.contains(where: { $0.id == id }) else { throw CancellationError() }
@@ -133,6 +134,25 @@ struct Workspace: Codable {
         }
         defer { library.selection = selected }
 
+        let chat = try updatedSession(for: turn, reply: reply)
+        library.current = chat
+        if selected == chat.id { library.lastModel = turn.model }
+
+        let route = turn.prompt.plan?.route
+        let user = ChatEntry(
+            role: .user, text: turn.prompt.text, answeredDiagnostic: reply.answeredDiagnostic,
+            position: route?.position, branchID: chat.branchID, topicID: route?.topicID)
+        let assistant = ChatEntry(
+            role: .assistant, text: reply.text, diagnostic: reply.diagnostic, position: user.position,
+            branchID: user.branchID, topicID: user.topicID, replyTo: user.id)
+        journal.entries.append(contentsOf: [user, assistant])
+
+        if let route, reply.proposal == nil, turn.prompt.proposal == nil, turn.activity == nil {
+            recordProgress(reply.progress, for: user, in: route)
+        }
+    }
+
+    private func updatedSession(for turn: AgentTurn, reply: AgentReply) throws -> PlanSession {
         let text = turn.prompt.text
         var chat = session
         if let brief = reply.brief {
@@ -145,11 +165,14 @@ struct Workspace: Codable {
             chat.brief = brief
         }
         if var proposal = reply.proposal {
-            guard proposal.complete,
-                plan.isDraft
-                    ? (chat.brief?.ready == true && proposal.route.isCourse == (chat.brief?.kind == .course))
-                    : proposal.route.isCourse == plan.route?.isCourse
-            else { throw AppError(localized("请补全目标、下一步和各阶段的内容。")) }
+            let matchesPlan: Bool
+            if plan.isDraft {
+                let kind: PlanKind = proposal.route.isCourse ? .course : .practice
+                matchesPlan = chat.brief?.ready == true && chat.brief?.kind == kind
+            } else {
+                matchesPlan = proposal.route.isCourse == plan.route?.isCourse
+            }
+            guard proposal.complete, matchesPlan else { throw AppError(localized("请补全目标、下一步和各阶段的内容。")) }
             proposal.route.brief = chat.brief ?? turn.prompt.plan?.route.brief
             proposal.route.identify(preserving: plan.route)
             chat.proposal = proposal.trimmed()
@@ -159,34 +182,25 @@ struct Workspace: Codable {
         if chat.draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { chat.draft = "" }
         chat.model = turn.model
         if let digest = reply.digest { chat.digest = digest }
-        library.current = chat
-        if selected == chat.id { library.lastModel = turn.model }
-        let route = turn.prompt.plan?.route
-        let user = ChatEntry(
-            role: .user, text: text, answeredDiagnostic: reply.answeredDiagnostic, position: route?.position,
-            branchID: chat.branchID, topicID: route?.topicID)
-        journal.entries.append(user)
-        journal.entries.append(
-            ChatEntry(
-                role: .assistant, text: reply.text, diagnostic: reply.diagnostic, position: route?.position,
-                branchID: chat.branchID, topicID: route?.topicID, replyTo: user.id))
-        if let route, let id = route.topicID, reply.proposal == nil, turn.prompt.proposal == nil,
-            turn.activity == nil
-        {
-            let prior = progressRecord(for: id)
-            let updated =
-                text == route.explanationRequest
-                ? nil : reply.progress?.applying(to: prior, user: user, course: route.isCourse)
-            if let updated {
-                saveProgress(updated, for: id)
-                if let summary = reply.progress?.chapterSummary, !summary.isBlank,
-                    route.isCourse, let chapter = route.currentStage?.id
-                {
-                    saveProgress(ProgressRecord(learned: summary, source: user.id), for: chapter)
-                }
-            } else if prior.state == .notStarted {
+        return chat
+    }
+
+    private mutating func recordProgress(_ update: ProgressUpdate?, for user: ChatEntry, in route: Route) {
+        guard let id = user.topicID else { return }
+        let prior = progressRecord(for: id)
+        guard user.text != route.explanationRequest, let update,
+            let record = update.applying(to: prior, user: user, course: route.isCourse)
+        else {
+            if prior.state == .notStarted {
                 saveProgress(ProgressRecord(state: .inProgress, source: user.id), for: id)
             }
+            return
+        }
+        saveProgress(record, for: id)
+        if route.isCourse, let chapter = route.currentStage?.id,
+            let summary = update.chapterSummary, !summary.isBlank
+        {
+            saveProgress(ProgressRecord(learned: summary, source: user.id), for: chapter)
         }
     }
 
@@ -248,10 +262,10 @@ struct Workspace: Codable {
     }
 
     mutating func move(to stage: Int, lesson: Int = 1) {
+        guard stage > 0 else { return }
         var outline = plan.outline
-        guard outline.route.stages.indices.contains(stage - 1) else { return }
         outline.route.move(to: stage, lesson: lesson)
-        guard !outline.route.isCourse || outline.route.currentLesson != nil else { return }
+        guard outline.route.hasValidPosition else { return }
         library.confirm(outline, acceptingSuggestion: false)
     }
 

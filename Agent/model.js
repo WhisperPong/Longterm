@@ -6,8 +6,10 @@ function responsesAPI(provider) {
 }
 
 function anthropicRequest(model, { systemPrompt, messages, tools }, required) {
+    const { output } = limits(model);
     return {
-        model: model.id, stream: true, system: systemPrompt, max_tokens: tools.length ? limits(model).output : Math.min(limits(model).output, 1536),
+        model: model.id, stream: true, system: systemPrompt,
+        max_tokens: tools.length ? output : Math.min(output, 1536),
         tool_choice: { type: required ? "any" : "auto", disable_parallel_tool_use: true },
         tools: tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })),
         messages: messages.map(({ role, content, toolCallId }) => {
@@ -23,13 +25,7 @@ function anthropicRequest(model, { systemPrompt, messages, tools }, required) {
     };
 }
 
-function request(model, context, required) {
-    if (model.provider === "anthropic") return anthropicRequest(model, context, required);
-    const { systemPrompt, messages, tools } = context;
-    const responses = responsesAPI(model.provider);
-    const namespaced = model.provider === "chatgpt";
-    const functions = tools.map(({ name, description, parameters }) =>
-        ({ name, description, parameters, strict: false }));
+function openAIInput(messages, responses, namespace) {
     const input = [];
     for (const { role, content, toolCallId } of messages) {
         const text = content.filter(part => part.type === "text").map(part => part.text).join("");
@@ -47,27 +43,39 @@ function request(model, context, required) {
         const fn = { name: call.name, arguments: JSON.stringify(call.arguments) };
         if (responses) {
             if (call.reasoning) input.push(...call.reasoning);
-            input.push({ type: "function_call", namespace: namespaced ? "longterm" : undefined, call_id: call.id, ...fn });
+            input.push({ type: "function_call", namespace, call_id: call.id, ...fn });
         } else {
             const tool = { type: "function", id: call.id, function: fn, extra_content: call.extraContent };
             input.push({ role, content: text || null, tool_calls: [tool] });
         }
     }
+    return input;
+}
 
+function request(model, context, required) {
+    const { provider } = model;
+    if (provider === "anthropic") return anthropicRequest(model, context, required);
+
+    const { systemPrompt, messages, tools } = context;
+    const responses = responsesAPI(provider);
+    const namespace = provider === "chatgpt" ? "longterm" : undefined;
+    const input = openAIInput(messages, responses, namespace);
+    const functions = tools.map(({ name, description, parameters }) =>
+        ({ name, description, parameters, strict: false }));
     const common = { model: model.id, stream: true, tool_choice: required ? "required" : "auto" };
     if (responses) {
         const actions = functions.map(fn => ({ type: "function", ...fn }));
         return {
             ...common, store: false, instructions: systemPrompt, input, parallel_tool_calls: false,
-            include: namespaced ? undefined : ["reasoning.encrypted_content"],
-            tools: namespaced ? [{
-                type: "namespace", name: "longterm", description: "Longterm plan tools", tools: actions,
+            include: namespace ? undefined : ["reasoning.encrypted_content"],
+            tools: namespace ? [{
+                type: "namespace", name: namespace, description: "Longterm plan tools", tools: actions,
             }] : actions,
         };
     }
     // DeepSeek only permits required tools outside thinking mode.
-    if (model.provider === "deepseek") common.thinking = { type: "disabled" };
-    else if (model.provider !== "google") common.parallel_tool_calls = false;
+    if (provider === "deepseek") common.thinking = { type: "disabled" };
+    else if (provider !== "google") common.parallel_tool_calls = false;
     return {
         ...common, messages: [{ role: "system", content: systemPrompt }, ...input],
         tools: functions.map(fn => ({ type: "function", function: fn })),
